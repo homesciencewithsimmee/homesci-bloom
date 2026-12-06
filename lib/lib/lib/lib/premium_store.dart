@@ -1,12 +1,12 @@
-import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'animations.dart';
+import 'app_strings_and_notifications.dart';
+import 'auth_and_batch_screens.dart';
 import 'lecture_screen.dart';
 import 'models_and_data.dart';
 
@@ -14,26 +14,25 @@ Map<String, dynamic> _decodePaidJson(String body) {
   return jsonDecode(body) as Map<String, dynamic>;
 }
 
-// ==========================================
-// PAID SPECIAL PACKS MODELS (HTML + MOCKS + PDFS)
-// ==========================================
-
-class InteractiveHtmlModule {
+class InteractiveGuideModule {
   final String title;
   final String subtitle;
-  final String htmlContent;
+  final String contentEn;
+  final String? contentHi;
 
-  const InteractiveHtmlModule({
+  const InteractiveGuideModule({
     required this.title,
     required this.subtitle,
-    required this.htmlContent,
+    required this.contentEn,
+    this.contentHi,
   });
 
-  factory InteractiveHtmlModule.fromJson(Map<String, dynamic> j) =>
-      InteractiveHtmlModule(
-        title: j['title'] ?? 'Interactive Booklet',
+  factory InteractiveGuideModule.fromJson(Map<String, dynamic> j) =>
+      InteractiveGuideModule(
+        title: j['title'] ?? 'Special Study Guide',
         subtitle: j['subtitle'] ?? '',
-        htmlContent: j['htmlContent'] ?? '<p>Content coming soon.</p>',
+        contentEn: j['htmlContent'] ?? j['contentEn'] ?? '<p>Coming soon.</p>',
+        contentHi: j['htmlContentHi'] ?? j['contentHi'],
       );
 }
 
@@ -59,11 +58,11 @@ class SpecialTestPack {
   final String productId;
   final String title;
   final String subtitle;
-  final String fallbackPriceInr;
+  final int priceAmount; // In INR
   final String? badge;
   final Color accentColor;
   final List<String> highlights;
-  final List<InteractiveHtmlModule> htmlModules;
+  final List<InteractiveGuideModule> guides;
   final List<PdfResource> pdfs;
   final List<QuizQuestion> exclusiveMocks;
 
@@ -71,17 +70,19 @@ class SpecialTestPack {
     required this.productId,
     required this.title,
     required this.subtitle,
-    required this.fallbackPriceInr,
+    required this.priceAmount,
     this.badge,
     required this.accentColor,
     required this.highlights,
-    required this.htmlModules,
+    required this.guides,
     required this.pdfs,
     required this.exclusiveMocks,
   });
 
+  String get priceLabel => '₹$priceAmount';
+
   SpecialTestPack copyWithCloud({
-    List<InteractiveHtmlModule>? htmlModules,
+    List<InteractiveGuideModule>? guides,
     List<PdfResource>? pdfs,
     List<QuizQuestion>? exclusiveMocks,
   }) {
@@ -89,13 +90,11 @@ class SpecialTestPack {
       productId: productId,
       title: title,
       subtitle: subtitle,
-      fallbackPriceInr: fallbackPriceInr,
+      priceAmount: priceAmount,
       badge: badge,
       accentColor: accentColor,
       highlights: highlights,
-      htmlModules: (htmlModules != null && htmlModules.isNotEmpty)
-          ? htmlModules
-          : this.htmlModules,
+      guides: (guides != null && guides.isNotEmpty) ? guides : this.guides,
       pdfs: (pdfs != null && pdfs.isNotEmpty) ? pdfs : this.pdfs,
       exclusiveMocks: (exclusiveMocks != null && exclusiveMocks.isNotEmpty)
           ? exclusiveMocks
@@ -104,177 +103,79 @@ class SpecialTestPack {
   }
 }
 
-// ==========================================
-// DEFAULT SPECIAL PAID PACKS
-// ==========================================
-
 const List<SpecialTestPack> defaultSpecialPacks = [
   SpecialTestPack(
     productId: 'homesci_special_pyq_pdf',
-    title: '10-Year Solved PYQ Interactive Pack',
-    subtitle: '2015–2025 Interactive HTML Solved Papers + Printable PDFs',
-    fallbackPriceInr: '₹199',
+    title: '10-Year Solved PYQ Special Pack',
+    subtitle: '2015–2025 UGC NET Home Science Official Solved Papers & PDFs',
+    priceAmount: 199,
     badge: 'MOST POPULAR',
     accentColor: Color(0xFFC2185B),
     highlights: [
-      'Interactive HTML Solved PYQ Booklets (tap to reveal answers!)',
-      '20+ Official NTA Home Science Papers segregated unit-wise',
-      'Optional Printable PDFs included for offline revision',
-      'Lifetime access + Free updates for upcoming cycles',
+      '20+ Official NTA Home Science Solved Papers',
+      'Unit-wise segregated high-frequency repeated questions',
+      'Detailed answer keys & memory shortcuts',
+      'Lifetime access + Free upcoming session updates',
     ],
-    htmlModules: [
-      InteractiveHtmlModule(
-        title: 'Interactive Solved PYQ Sampler (Tap-to-Reveal)',
-        subtitle: 'Unit I–X High-Frequency Repeated Questions',
-        htmlContent: '''
-          <div style="background:#FFF0F5; border-left:4px solid #C2185B; padding:12px; border-radius:10px; margin-bottom:14px;">
-            <strong style="color:#880E4F;">Interactive Revision Mode:</strong> Read each PYQ and tap the purple box below it to check your answer!
-          </div>
-          <h3 style="color:#880E4F;">Q1. (UGC NET Dec 2024)</h3>
-          <p>Which Indian committee recommended the three-tier Panchayati Raj system in 1957?</p>
-          <details style="background:#F3E5F5; padding:12px; border-radius:10px; margin-bottom:14px;">
-            <summary style="font-weight:bold; color:#4A148C;">Tap to Reveal Answer & Explanation</summary>
-            <p style="margin-top:8px;"><strong>Answer: Balwant Rai Mehta Committee (1957).</strong><br/>Ashok Mehta Committee (1977) recommended a two-tier system.</p>
-          </details>
-          <h3 style="color:#880E4F;">Q2. (UGC NET June 2024)</h3>
-          <p>In Mundel's Classes of Change, changing the height of a kitchen counter falls under which class?</p>
-          <details style="background:#F3E5F5; padding:12px; border-radius:10px;">
-            <summary style="font-weight:bold; color:#4A148C;">Tap to Reveal Answer & Explanation</summary>
-            <p style="margin-top:8px;"><strong>Answer: Class 2 — Changes in Work & Storage Space and Equipment.</strong></p>
-          </details>
-        ''',
-      ),
-    ],
-    pdfs: [
-      PdfResource(
-        title: 'UGC NET Home Science Dec 2024 Solved PDF',
-        subtitle: 'Printable Answer Key & Explanations',
-        pdfUrl: 'https://example.com/your-pyq-2024.pdf',
-      ),
-    ],
-    exclusiveMocks: [
-      QuizQuestion(
-        id: 'sp_pyq_1',
-        yearTag: 'Special PYQ Pack',
-        type: QuestionType.assertionReason,
-        question: 'Exclusive High-Frequency NTA Assertion-Reason Question:',
-        assertion:
-            'In Edgar Dale\'s Cone of Experience, direct purposeful experiences sit at the base of the cone.',
-        reason:
-            'Learners retain the highest percentage of information when they actively perform real-life tasks.',
-        options: [
-          'Both (A) and (R) are true and (R) is the correct explanation of (A)',
-          'Both (A) and (R) are true but (R) is NOT the correct explanation of (A)',
-          '(A) is true but (R) is false',
-          '(A) is false but (R) is true',
-        ],
-        correctIndex: 0,
-        explanation:
-            'Direct purposeful experiences are at the wide base (most concrete), leading to maximum retention.',
-      ),
-    ],
+    guides: [],
+    pdfs: [],
+    exclusiveMocks: [],
   ),
   SpecialTestPack(
     productId: 'homesci_special_mock_series',
     title: 'JRF Ranker Special Mock Test Series',
-    subtitle: '15 Full-Length NTA Pattern Mocks + Interactive HTML Solution Guides',
-    fallbackPriceInr: '₹299',
+    subtitle: '15 Full-Length Exam-Level Paper 2 Mock Tests & Solution Guides',
+    priceAmount: 299,
     badge: 'JRF BOOSTER',
     accentColor: Color(0xFF7E57C2),
     highlights: [
       '15 NTA Pattern Full Mocks (1,500+ Expected MCQs)',
-      'Interactive HTML Revision Tables & Memory Tricks',
-      'Heavy focus on Match List I–II, Chronology & Assertion-Reason',
-      'Includes Printable PDF Solution Booklets',
+      'Focused on Match List I–II, Chronology & Assertion-Reason',
+      'Downloadable Solution Booklets for every Mock Test',
+      'Designed specifically to boost your score from NET to JRF',
     ],
-    htmlModules: [
-      InteractiveHtmlModule(
-        title: 'Master Match-the-Following HTML Table (All 10 Units)',
-        subtitle: 'Quick 10-minute high-yield revision before mock tests',
-        htmlContent: '''
-          <h3 style="color:#6A1B9A;">Must-Know Home Science Theorists</h3>
-          <table border="1" cellpadding="8" style="border-collapse:collapse; width:100%; border-color:#CE93D8;">
-            <tr style="background:#F3E5F5; color:#4A148C;"><th>Theorist</th><th>Famous Concept</th></tr>
-            <tr><td><strong>Piaget</strong></td><td>Cognitive Development Stages</td></tr>
-            <tr><td><strong>Erikson</strong></td><td>8 Psychosocial Stages</td></tr>
-            <tr><td><strong>Bronfenbrenner</strong></td><td>Ecological Systems Theory</td></tr>
-            <tr><td><strong>Everett Rogers</strong></td><td>Diffusion of Innovation</td></tr>
-          </table>
-        ''',
-      ),
-    ],
+    guides: [],
     pdfs: [],
-    exclusiveMocks: [
-      QuizQuestion(
-        id: 'sp_mock_1',
-        type: QuestionType.matchList,
-        question: 'Special JRF Expected Question — Match List I with List II:',
-        matchRows: [
-          ['A. Mundel\'s Classes of Change', 'I. Extension Teaching'],
-          ['B. Baumrind Parenting Styles', 'II. Work Simplification'],
-          ['C. Everett Rogers Model', 'III. Family Studies'],
-          ['D. Leagan\'s Model', 'IV. Diffusion of Innovation'],
-        ],
-        options: [
-          'A-II, B-III, C-IV, D-I',
-          'A-III, B-II, C-IV, D-I',
-          'A-II, B-IV, C-III, D-I',
-          'A-I, B-III, C-IV, D-II',
-        ],
-        correctIndex: 0,
-        explanation:
-            'Mundel = Work Simplification, Baumrind = Parenting Styles, Rogers = Diffusion, Leagan = Extension/Communication.',
-      ),
-    ],
+    exclusiveMocks: [],
   ),
   SpecialTestPack(
     productId: 'homesci_complete_jrf_combo',
     title: 'Complete JRF Special Combo Pack',
-    subtitle: 'Unlocks ALL Interactive HTML Booklets, PDFs & 15 Special Mocks',
-    fallbackPriceInr: '₹399',
-    badge: 'BEST VALUE • SAVE ₹99',
+    subtitle: 'Unlocks ALL 10-Year Solved PYQs + 15 JRF Special Mock Tests',
+    priceAmount: 399,
+    badge: 'BEST VALUE',
     accentColor: Color(0xFF880E4F),
     highlights: [
-      'Unlocks ALL 10-Year Solved PYQ Interactive HTML & PDFs',
+      'Unlocks ALL 10-Year Solved PYQ Papers & PDFs',
       'Unlocks ALL 15 JRF Ranker Special Mock Tests',
-      'Bonus: Last-Minute Theorists, Acts & Formula Interactive HTML Booklet',
-      'One-time payment via Google Pay / UPI (No subscription!)',
+      'Bonus: Last-Minute Theorists, Acts & Formula Booklet',
+      'One-time payment (No monthly subscription)',
     ],
-    htmlModules: [],
+    guides: [],
     pdfs: [],
     exclusiveMocks: [],
   ),
 ];
 
 // ==========================================
-// GOOGLE PLAY BILLING CONTROLLER (GOOGLE PAY / UPI)
+// UPI PAYMENT REDIRECT & PACK CONTROLLER
 // ==========================================
 
 class PremiumBillingController extends ChangeNotifier {
-  static const _unlockedKey = 'bloom_unlocked_packs';
+  // Replace with your actual UPI ID (e.g., simmee.homesci@okaxis or 9876543210@ybl)
+  static const String educatorUpiId = 'simmee@upi';
+  static const String educatorPayeeName = 'Home Science with Simmee';
 
-  final InAppPurchase _iap = InAppPurchase.instance;
-  StreamSubscription<List<PurchaseDetails>>? _subscription;
+  static const _unlockedKey = 'bloom_unlocked_packs';
 
   List<SpecialTestPack> _packs = List.of(defaultSpecialPacks);
   final Set<String> _unlockedProductIds = {};
-  final Map<String, ProductDetails> _storeProducts = {};
-  bool _storeAvailable = false;
-  bool _isPurchasing = false;
-  String? _statusMessage;
 
   List<SpecialTestPack> get packs => _packs;
-  bool get storeAvailable => _storeAvailable;
-  bool get isPurchasing => _isPurchasing;
-  String? get statusMessage => _statusMessage;
 
   bool isPackUnlocked(String productId) {
     if (_unlockedProductIds.contains('homesci_complete_jrf_combo')) return true;
     return _unlockedProductIds.contains(productId);
-  }
-
-  String priceForPack(SpecialTestPack pack) {
-    return _storeProducts[pack.productId]?.price ?? pack.fallbackPriceInr;
   }
 
   Future<void> init() async {
@@ -282,24 +183,6 @@ class PremiumBillingController extends ChangeNotifier {
     _unlockedProductIds
       ..clear()
       ..addAll(prefs.getStringList(_unlockedKey) ?? []);
-
-    _subscription = _iap.purchaseStream.listen(
-      _handlePurchaseUpdates,
-      onError: (err) {
-        _isPurchasing = false;
-        _statusMessage = 'Payment error: $err';
-        notifyListeners();
-      },
-    );
-
-    _storeAvailable = await _iap.isAvailable();
-    if (_storeAvailable) {
-      final ids = _packs.map((p) => p.productId).toSet();
-      final response = await _iap.queryProductDetails(ids);
-      for (final prod in response.productDetails) {
-        _storeProducts[prod.id] = prod;
-      }
-    }
     notifyListeners();
     syncPacksFromCloud();
   }
@@ -326,8 +209,8 @@ class PremiumBillingController extends ChangeNotifier {
         final cloud = cloudMap[p.productId];
         if (cloud == null) return p;
         return p.copyWithCloud(
-          htmlModules: (cloud['htmlModules'] as List? ?? [])
-              .map((h) => InteractiveHtmlModule.fromJson(h))
+          guides: (cloud['htmlModules'] as List? ?? [])
+              .map((h) => InteractiveGuideModule.fromJson(h))
               .toList(),
           pdfs: (cloud['pdfs'] as List? ?? [])
               .map((d) => PdfResource.fromJson(d))
@@ -341,65 +224,20 @@ class PremiumBillingController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<String?> buyPack(SpecialTestPack pack) async {
-    if (!_storeAvailable) {
-      return 'Install via Google Play Store to pay securely using Google Pay / UPI.';
-    }
-    final product = _storeProducts[pack.productId];
-    if (product == null) {
-      return 'Product "${pack.productId}" will activate once you add it in Google Play Console -> In-App Products.';
-    }
-    _isPurchasing = true;
-    _statusMessage = null;
-    notifyListeners();
-
-    await _iap.buyNonConsumable(
-      purchaseParam: PurchaseParam(productDetails: product),
+  /// Directly redirects the student to an installed UPI payment app (GPay, PhonePe, Paytm, BHIM)
+  Future<bool> launchUpiPayment(SpecialTestPack pack) async {
+    final upiUri = Uri(
+      scheme: 'upi',
+      host: 'pay',
+      queryParameters: {
+        'pa': educatorUpiId,
+        'pn': educatorPayeeName,
+        'tn': pack.title,
+        'am': pack.priceAmount.toString(),
+        'cu': 'INR',
+      },
     );
-    return null;
-  }
-
-  Future<void> restorePurchases() async {
-    if (!_storeAvailable) return;
-    _statusMessage = 'Checking Google Play for previous purchases...';
-    notifyListeners();
-    await _iap.restorePurchases();
-  }
-
-  Future<void> _handlePurchaseUpdates(List<PurchaseDetails> purchases) async {
-    for (final purchase in purchases) {
-      if (purchase.status == PurchaseStatus.pending) {
-        _isPurchasing = true;
-        _statusMessage = 'Payment pending via Google Pay / UPI...';
-      } else if (purchase.status == PurchaseStatus.error) {
-        _isPurchasing = false;
-        _statusMessage = purchase.error?.message ?? 'Payment failed.';
-      } else if (purchase.status == PurchaseStatus.purchased ||
-          purchase.status == PurchaseStatus.restored) {
-        await _unlockProduct(purchase.productID);
-        _isPurchasing = false;
-        _statusMessage = 'Unlocked successfully! Happy Studying ✨';
-      } else if (purchase.status == PurchaseStatus.canceled) {
-        _isPurchasing = false;
-        _statusMessage = 'Payment cancelled.';
-      }
-      if (purchase.pendingCompletePurchase) {
-        await _iap.completePurchase(purchase);
-      }
-    }
-    notifyListeners();
-  }
-
-  Future<void> _unlockProduct(String productId) async {
-    _unlockedProductIds.add(productId);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_unlockedKey, _unlockedProductIds.toList());
-  }
-
-  @override
-  void dispose() {
-    _subscription?.cancel();
-    super.dispose();
+    return launchUrl(upiUri, mode: LaunchMode.externalApplication);
   }
 }
 
@@ -418,7 +256,7 @@ class BillingScope extends InheritedNotifier<PremiumBillingController> {
 }
 
 // ==========================================
-// SPECIAL TEST SERIES & INTERACTIVE HTML STORE SCREEN
+// SPECIAL TEST SERIES PAYMENT SCREEN ("Buy" BUTTON ONLY — NO FREE PREVIEWS!)
 // ==========================================
 
 class SpecialTestSeriesStoreScreen extends StatelessWidget {
@@ -427,28 +265,13 @@ class SpecialTestSeriesStoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final billing = BillingScope.of(context);
+    final hi = SessionScope.of(context).isHindi;
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF880E4F),
         foregroundColor: Colors.white,
-        title: const Text('Special Test Series & Guides'),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await billing.restorePurchases();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Checked Google Play purchases!')),
-                );
-              }
-            },
-            child: const Text(
-              'Restore',
-              style: TextStyle(color: Colors.amberAccent),
-            ),
-          ),
-        ],
+        title: Text(AppStrings.t('special_series', hi)),
       ),
       body: SafeArea(
         top: false,
@@ -463,11 +286,11 @@ class SpecialTestSeriesStoreScreen extends StatelessWidget {
                 ),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '✨ SPECIAL JRF INTERACTIVE BUNDLES',
+                  const Text(
+                    '✨ SPECIAL JRF TEST SERIES',
                     style: TextStyle(
                       color: Colors.amberAccent,
                       fontSize: 11.5,
@@ -475,45 +298,31 @@ class SpecialTestSeriesStoreScreen extends StatelessWidget {
                       letterSpacing: 1.1,
                     ),
                   ),
-                  SizedBox(height: 6),
+                  const SizedBox(height: 6),
                   Text(
-                    'All Lectures, HTML Notes, Regular Mocks & PYQs stay 100% FREE!',
-                    style: TextStyle(
+                    hi
+                        ? 'सभी लेक्चर वीडियो, नोट्स, नियमित मॉक और PYQs बिल्कुल मुफ्त हैं!'
+                        : 'All Lecture Videos, Notes, Regular Mocks & PYQs are 100% FREE!',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 15,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  SizedBox(height: 6),
+                  const SizedBox(height: 6),
                   Text(
-                    'Unlock Interactive HTML Booklets, Exclusive JRF Mocks & Printable PDFs safely via Google Pay / UPI.',
-                    style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                    hi
+                        ? 'विशेष JRF टेस्ट सीरीज़ और PYQ पैक खरीदने के लिए नीचे Buy पर क्लिक करें।'
+                        : 'Tap Buy on any Special Test Series pack to pay directly through your phone\'s UPI app.',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12.5),
                   ),
                 ],
               ),
             ),
-            if (billing.statusMessage != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF3E5F5),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  billing.statusMessage!,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF4A148C),
-                  ),
-                ),
-              ),
-            ],
             const SizedBox(height: 16),
             ...billing.packs.asMap().entries.map((entry) {
               final pack = entry.value;
               final unlocked = billing.isPackUnlocked(pack.productId);
-              final price = billing.priceForPack(pack);
 
               return PetalEntrance(
                 index: entry.key,
@@ -567,7 +376,7 @@ class SpecialTestSeriesStoreScreen extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(
-                                unlocked ? 'UNLOCKED ✓' : price,
+                                unlocked ? 'UNLOCKED ✓' : pack.priceLabel,
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.bold,
@@ -620,115 +429,63 @@ class SpecialTestSeriesStoreScreen extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        if (unlocked)
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: Colors.green.shade700,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 13),
-                              ),
-                              onPressed: () {
-                                Navigator.push(
-                                  context,
-                                  FloralPageRoute(
-                                    page: UnlockedPackScreen(pack: pack),
+                        SizedBox(
+                          width: double.infinity,
+                          child: unlocked
+                              ? FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: Colors.green.shade700,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 13,
+                                    ),
                                   ),
-                                );
-                              },
-                              icon: const Icon(Icons.auto_stories_rounded),
-                              label: const Text(
-                                'Open Interactive Guides & Mocks',
-                              ),
-                            ),
-                          )
-                        else
-                          Column(
-                            children: [
-                              SizedBox(
-                                width: double.infinity,
-                                child: FilledButton.icon(
+                                  onPressed: () => Navigator.push(
+                                    context,
+                                    FloralPageRoute(
+                                      page: UnlockedPackScreen(pack: pack),
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.auto_stories_rounded),
+                                  label: Text(hi ? 'पैक खोलें' : 'Open Pack'),
+                                )
+                              : FilledButton(
                                   style: FilledButton.styleFrom(
                                     backgroundColor: pack.accentColor,
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 13,
                                     ),
                                   ),
-                                  onPressed: billing.isPurchasing
-                                      ? null
-                                      : () async {
-                                          final err =
-                                              await billing.buyPack(pack);
-                                          if (err != null && context.mounted) {
-                                            ScaffoldMessenger.of(context)
-                                                .showSnackBar(
-                                              SnackBar(content: Text(err)),
-                                            );
-                                          }
-                                        },
-                                  icon: const Icon(Icons.lock_open_rounded),
-                                  label: Text(
-                                    'Pay $price via Google Pay / UPI',
+                                  onPressed: () async {
+                                    final opened =
+                                        await billing.launchUpiPayment(pack);
+                                    if (!opened && context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            hi
+                                                ? 'आपके फ़ोन में कोई UPI ऐप नहीं मिला (GPay / PhonePe / Paytm इंस्टॉल करें)।'
+                                                : 'No UPI payment app found on this phone (install GPay, PhonePe, or Paytm).',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                  child: Text(
+                                    AppStrings.t('buy', hi),
                                     style: const TextStyle(
+                                      fontSize: 15.5,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
                                 ),
-                              ),
-                              if (pack.htmlModules.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: OutlinedButton.icon(
-                                    onPressed: () {
-                                      Navigator.push(
-                                        context,
-                                        FloralPageRoute(
-                                          page: InteractiveHtmlReaderScreen(
-                                            module: pack.htmlModules.first,
-                                            accentColor: pack.accentColor,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    icon: const Icon(
-                                      Icons.visibility_rounded,
-                                      size: 17,
-                                    ),
-                                    label: const Text(
-                                      'Free Sample Preview (Interactive HTML)',
-                                      style: TextStyle(fontSize: 12.5),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
+                        ),
                       ],
                     ),
                   ),
                 ),
               );
             }),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.verified_user_rounded,
-                    size: 16,
-                    color: Colors.grey.shade600,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Secured by Google Play Billing • Supports Google Pay & UPI',
-                    style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ),
@@ -736,24 +493,13 @@ class SpecialTestSeriesStoreScreen extends StatelessWidget {
   }
 }
 
-// ==========================================
-// UNLOCKED PACK VIEWER (INTERACTIVE HTML + MOCKS + PDFS)
-// ==========================================
-
 class UnlockedPackScreen extends StatelessWidget {
   final SpecialTestPack pack;
-
   const UnlockedPackScreen({super.key, required this.pack});
 
   Future<void> _openPdf(BuildContext context, String url) async {
     final uri = Uri.parse(url);
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open PDF link.')),
-        );
-      }
-    }
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -761,9 +507,9 @@ class UnlockedPackScreen extends StatelessWidget {
     final billing = BillingScope.of(context);
     final isCombo = pack.productId == 'homesci_complete_jrf_combo';
 
-    final allHtml = isCombo
-        ? billing.packs.expand((p) => p.htmlModules).toList()
-        : pack.htmlModules;
+    final allGuides = isCombo
+        ? billing.packs.expand((p) => p.guides).toList()
+        : pack.guides;
     final allMocks = isCombo
         ? billing.packs.expand((p) => p.exclusiveMocks).toList()
         : pack.exclusiveMocks;
@@ -783,18 +529,9 @@ class UnlockedPackScreen extends StatelessWidget {
             unselectedLabelColor: Colors.white70,
             indicatorColor: Colors.amberAccent,
             tabs: [
-              Tab(
-                icon: const Icon(Icons.auto_awesome_mosaic_rounded, size: 19),
-                text: 'HTML (${allHtml.length})',
-              ),
-              Tab(
-                icon: const Icon(Icons.quiz_rounded, size: 19),
-                text: 'Mocks (${allMocks.length})',
-              ),
-              Tab(
-                icon: const Icon(Icons.picture_as_pdf_rounded, size: 19),
-                text: 'PDFs (${allPdfs.length})',
-              ),
+              Tab(text: 'Guides (${allGuides.length})'),
+              Tab(text: 'Mocks (${allMocks.length})'),
+              Tab(text: 'PDFs (${allPdfs.length})'),
             ],
           ),
         ),
@@ -802,52 +539,34 @@ class UnlockedPackScreen extends StatelessWidget {
           top: false,
           child: TabBarView(
             children: [
-              allHtml.isEmpty
-                  ? const Center(child: Text('Interactive HTML modules coming soon!'))
+              allGuides.isEmpty
+                  ? const Center(child: Text('Study guides coming soon!'))
                   : ListView.builder(
                       padding: const EdgeInsets.all(16),
-                      itemCount: allHtml.length,
-                      itemBuilder: (context, idx) {
-                        final mod = allHtml[idx];
+                      itemCount: allGuides.length,
+                      itemBuilder: (ctx, idx) {
+                        final mod = allGuides[idx];
                         return Card(
                           margin: const EdgeInsets.only(bottom: 12),
                           child: ListTile(
-                            contentPadding: const EdgeInsets.all(14),
-                            leading: CircleAvatar(
-                              backgroundColor: pack.accentColor.withAlpha(30),
-                              child: Icon(
-                                Icons.article_rounded,
-                                color: pack.accentColor,
-                              ),
-                            ),
                             title: Text(
                               mod.title,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
+                              style: const TextStyle(fontWeight: FontWeight.bold),
                             ),
-                            subtitle: mod.subtitle.isNotEmpty
-                                ? Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(mod.subtitle),
-                                  )
-                                : null,
+                            subtitle: Text(mod.subtitle),
                             trailing: FilledButton(
                               style: FilledButton.styleFrom(
                                 backgroundColor: pack.accentColor,
                               ),
-                              onPressed: () {
-                                Navigator.push(
-                                  context,
-                                  FloralPageRoute(
-                                    page: InteractiveHtmlReaderScreen(
-                                      module: mod,
-                                      accentColor: pack.accentColor,
-                                    ),
+                              onPressed: () => Navigator.push(
+                                ctx,
+                                FloralPageRoute(
+                                  page: InteractiveGuideReaderScreen(
+                                    module: mod,
+                                    accentColor: pack.accentColor,
                                   ),
-                                );
-                              },
+                                ),
+                              ),
                               child: const Text('Read'),
                             ),
                           ),
@@ -857,40 +576,23 @@ class UnlockedPackScreen extends StatelessWidget {
               PracticeMockTab(
                 questions: allMocks,
                 accentColor: pack.accentColor,
-                title: '${pack.title} — Exclusive CBT Mock',
+                title: '${pack.title} — Special Mock',
               ),
               allPdfs.isEmpty
-                  ? const Center(child: Text('No external PDFs in this pack.'))
+                  ? const Center(child: Text('No PDFs in this pack yet.'))
                   : ListView.builder(
                       padding: const EdgeInsets.all(16),
                       itemCount: allPdfs.length,
-                      itemBuilder: (context, idx) {
+                      itemBuilder: (ctx, idx) {
                         final pdf = allPdfs[idx];
                         return Card(
                           margin: const EdgeInsets.only(bottom: 12),
                           child: ListTile(
-                            contentPadding: const EdgeInsets.all(14),
-                            leading: CircleAvatar(
-                              backgroundColor: Colors.red.shade50,
-                              child: const Icon(
-                                Icons.picture_as_pdf_rounded,
-                                color: Colors.red,
-                              ),
-                            ),
-                            title: Text(
-                              pdf.title,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                            ),
+                            title: Text(pdf.title),
                             subtitle: Text(pdf.subtitle),
                             trailing: FilledButton(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: pack.accentColor,
-                              ),
-                              onPressed: () => _openPdf(context, pdf.pdfUrl),
-                              child: const Text('Open PDF'),
+                              onPressed: () => _openPdf(ctx, pdf.pdfUrl),
+                              child: const Text('Open'),
                             ),
                           ),
                         );
@@ -904,11 +606,11 @@ class UnlockedPackScreen extends StatelessWidget {
   }
 }
 
-class InteractiveHtmlReaderScreen extends StatelessWidget {
-  final InteractiveHtmlModule module;
+class InteractiveGuideReaderScreen extends StatelessWidget {
+  final InteractiveGuideModule module;
   final Color accentColor;
 
-  const InteractiveHtmlReaderScreen({
+  const InteractiveGuideReaderScreen({
     super.key,
     required this.module,
     required this.accentColor,
@@ -920,16 +622,13 @@ class InteractiveHtmlReaderScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: accentColor,
         foregroundColor: Colors.white,
-        title: Text(
-          module.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: Text(module.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       body: SafeArea(
         top: false,
-        child: HtmlNotesTab(
-          htmlContent: module.htmlContent,
+        child: NotesTab(
+          notesEn: module.contentEn,
+          notesHi: module.contentHi ?? module.contentEn,
           accentColor: accentColor,
         ),
       ),
