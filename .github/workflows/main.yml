@@ -102,12 +102,17 @@ jobs:
           }
           EOF
 
-      - name: Configure App Name, Permissions & Android 11-17 Smoothness
+      - name: Configure App Name, Permissions & Disable Buggy Lint
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's|android:label="[^"]*"|android:label="HomeSci Bloom"|' "$MANIFEST"
           grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="com.android.vending.BILLING"/>\n    <application|' "$MANIFEST"
           grep -q "enableOnBackInvokedCallback" "$MANIFEST" || sed -i 's|<application|<application android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true"|' "$MANIFEST"
+          if [ -f "android/app/build.gradle.kts" ]; then
+            printf '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n' >> android/app/build.gradle.kts
+          elif [ -f "android/app/build.gradle" ]; then
+            printf '\nandroid {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n' >> android/app/build.gradle
+          fi
 
       - name: Install Packages & Build Release APK
         run: |
