@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'animations.dart';
+import 'app_strings_and_notifications.dart';
+import 'auth_and_batch_screens.dart';
 import 'models_and_data.dart';
 
 class LecturePlayerScreen extends StatefulWidget {
@@ -24,6 +27,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   int _activeVideoIndex = 0;
   bool _celebrate = false;
   bool _hasVideoError = false;
+  bool _isFullScreenStudy = false;
 
   @override
   void initState() {
@@ -59,10 +63,100 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
     );
   }
 
-  void _triggerCelebration() => setState(() => _celebrate = true);
+  void _toggleFullScreenStudy() {
+    HapticFeedback.selectionClick();
+    setState(() => _isFullScreenStudy = !_isFullScreenStudy);
+  }
+
+  void _openAskDoubtSheet(bool hi) {
+    final doubtCtrl = TextEditingController();
+    final topicTag =
+        '${widget.unit.romanNumeral} • ${widget.subTopic.code} ${widget.subTopic.title}';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          18,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              hi ? 'सिम्मी मैम से संदेह पूछें 🌸' : 'Ask Simmee Ma\'am a Doubt 🌸',
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF880E4F),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              topicTag,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: doubtCtrl,
+              maxLines: 3,
+              autofocus: true,
+              decoration: InputDecoration(
+                hintText: hi
+                    ? 'अपना प्रश्न यहाँ स्पष्ट रूप से लिखें...'
+                    : 'Type your doubt about this lecture or note...',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: widget.unit.color,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+                onPressed: () {
+                  final text = doubtCtrl.text.trim();
+                  if (text.isEmpty) return;
+                  AppScope.of(context).addDoubt(topicTag, text);
+                  Clipboard.setData(
+                    ClipboardData(text: '[$topicTag] Doubt: $text'),
+                  );
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        hi
+                            ? 'संदेह सेव और कॉपी हो गया! मैम के ग्रुप में पेस्ट करें।'
+                            : 'Doubt saved & copied for Simmee Ma\'am!',
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.send_rounded, size: 18),
+                label: Text(hi ? 'संदेह भेजें' : 'Save & Copy Doubt'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   void dispose() {
+    // Stops video only when leaving subtopic / pressing Back / returning Home
     _ytController.close();
     super.dispose();
   }
@@ -70,34 +164,59 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final hi = SessionScope.of(context).isHindi;
     final isDone = app.isCompleted(widget.subTopic.id);
     final isSaved = app.isBookmarked(widget.subTopic.id);
     final activeVideo = widget.subTopic.videos[_activeVideoIndex];
 
+    // Kept mounted in one single widget so video NEVER reloads or pauses in Full-Screen Study Mode!
+    final videoWidget = _hasVideoError
+        ? Container(
+            color: const Color(0xFF2D1628),
+            alignment: Alignment.center,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.wifi_off_rounded,
+                  color: Colors.pinkAccent,
+                  size: 28,
+                ),
+                const SizedBox(height: 6),
+                FilledButton.tonal(
+                  onPressed: _reloadCurrentVideo,
+                  child: const Text('Reload Video'),
+                ),
+              ],
+            ),
+          )
+        : YoutubePlayer(controller: _ytController, aspectRatio: 16 / 9);
+
     return DefaultTabController(
-      length: 4,
+      length: 3,
       child: Stack(
         children: [
           Scaffold(
             appBar: AppBar(
               backgroundColor: widget.unit.color,
               foregroundColor: Colors.white,
+              toolbarHeight: _isFullScreenStudy ? 48 : kToolbarHeight,
               title: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${widget.unit.romanNumeral} • Topic ${widget.subTopic.code}',
+                    '${widget.unit.romanNumeral} • ${widget.subTopic.code}',
                     style: const TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 11,
                       color: Colors.white70,
                     ),
                   ),
                   Text(
-                    widget.subTopic.title,
+                    widget.subTopic.titleFor(hi),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 15,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -105,222 +224,262 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
               ),
               actions: [
                 IconButton(
+                  tooltip: _isFullScreenStudy
+                      ? AppStrings.t('exit_full', hi)
+                      : AppStrings.t('full_screen', hi),
+                  icon: Icon(
+                    _isFullScreenStudy
+                        ? Icons.fullscreen_exit_rounded
+                        : Icons.fullscreen_rounded,
+                  ),
+                  onPressed: _toggleFullScreenStudy,
+                ),
+                IconButton(
                   icon: Icon(
                     isSaved
                         ? Icons.bookmark_rounded
                         : Icons.bookmark_border_rounded,
                   ),
-                  onPressed: () {
-                    app.toggleBookmark(widget.subTopic.id);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        duration: const Duration(seconds: 1),
-                        content: Text(
-                          isSaved
-                              ? 'Removed from Saved Topics'
-                              : 'Saved for Revision ✨',
-                        ),
-                      ),
-                    );
-                  },
+                  onPressed: () => app.toggleBookmark(widget.subTopic.id),
                 ),
               ],
             ),
-            body: Column(
-              children: [
-                // 1. Rose-Gold & Floral Framed YouTube Player (v11 Native Fullscreen!)
-                FeminineVideoFrame(
-                  player: _hasVideoError
-                      ? AspectRatio(
-                          aspectRatio: 16 / 9,
-                          child: Container(
-                            color: const Color(0xFF2D1628),
-                            alignment: Alignment.center,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.wifi_off_rounded,
-                                  color: Colors.pinkAccent,
-                                  size: 32,
-                                ),
-                                const SizedBox(height: 8),
-                                const Text(
-                                  'Video paused due to slow network',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                FilledButton.tonal(
-                                  onPressed: _reloadCurrentVideo,
-                                  child: const Text('Tap to Reload Video'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : YoutubePlayer(
-                          controller: _ytController,
-                          aspectRatio: 16 / 9,
-                        ),
-                  videoTitle: activeVideo.title,
-                  videoId: activeVideo.youtubeVideoId,
-                  unitBadge: '${widget.unit.romanNumeral} • ${widget.subTopic.code}',
-                  accentColor: widget.unit.color,
-                  onRetry: _reloadCurrentVideo,
-                ),
+            body: LayoutBuilder(
+              builder: (context, constraints) {
+                final totalH = constraints.maxHeight;
+                // Exact 30% video player height (plenty of space for YouTube ads!) & 70% study area
+                final videoAreaH = (totalH * 0.30).clamp(185.0, 260.0);
 
-                // 2. Active Video Info + Mark Done Button
-                Container(
-                  color: Colors.white,
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-                  child: Row(
-                    children: [
-                      Expanded(
+                return Stack(
+                  children: [
+                    // 1. Video Player stays mounted at top so audio/video keeps playing smoothly in Full-Screen Study!
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: videoAreaH,
+                      child: FeminineVideoFrame(
+                        player: SizedBox.expand(child: videoWidget),
+                        videoTitle: activeVideo.title,
+                        videoId: activeVideo.youtubeVideoId,
+                        unitBadge:
+                            '${widget.unit.romanNumeral} • ${widget.subTopic.code}',
+                        accentColor: widget.unit.color,
+                        onRetry: _reloadCurrentVideo,
+                      ),
+                    ),
+
+                    // 2. Study Content Panel (70% normally, 100% in Full-Screen Study Mode!)
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                      top: _isFullScreenStudy ? 0 : videoAreaH,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Material(
+                        color: const Color(0xFFFDF7FA),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              activeVideo.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13.5,
+                            // Compact multi-video switcher & Done button (hidden in Full-Screen for maximum space!)
+                            if (!_isFullScreenStudy)
+                              Container(
+                                color: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 5,
+                                ),
+                                child: Row(
+                                  children: [
+                                    if (widget.subTopic.videos.length > 1)
+                                      Expanded(
+                                        child: SizedBox(
+                                          height: 32,
+                                          child: ListView.separated(
+                                            scrollDirection: Axis.horizontal,
+                                            itemCount:
+                                                widget.subTopic.videos.length,
+                                            separatorBuilder: (_, __) =>
+                                                const SizedBox(width: 6),
+                                            itemBuilder: (_, idx) {
+                                              final sel =
+                                                  idx == _activeVideoIndex;
+                                              return ChoiceChip(
+                                                label: Text(
+                                                  'Part ${idx + 1}',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: sel
+                                                        ? Colors.white
+                                                        : const Color(0xFF3A1C33),
+                                                  ),
+                                                ),
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                selected: sel,
+                                                selectedColor:
+                                                    widget.unit.color,
+                                                onSelected: (_) =>
+                                                    _switchVideo(idx),
+                                              );
+                                            },
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      Expanded(
+                                        child: Text(
+                                          activeVideo.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    const SizedBox(width: 6),
+                                    FilledButton.icon(
+                                      onPressed: () {
+                                        if (!isDone) {
+                                          setState(() => _celebrate = true);
+                                        }
+                                        app.toggleComplete(widget.subTopic.id);
+                                      },
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: isDone
+                                            ? const Color(0xFF2E7D32)
+                                            : widget.unit.color,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      icon: Icon(
+                                        isDone
+                                            ? Icons.check_circle_rounded
+                                            : Icons.auto_awesome_rounded,
+                                        size: 14,
+                                      ),
+                                      label: Text(
+                                        isDone ? 'Done' : 'Complete',
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                            // 3 Clean Tabs: Notes | PYQs | Mock
+                            Container(
+                              color: Colors.white,
+                              child: TabBar(
+                                labelColor: widget.unit.color,
+                                unselectedLabelColor: Colors.grey.shade600,
+                                indicatorColor: widget.unit.color,
+                                indicatorWeight: 3,
+                                labelStyle: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                tabs: [
+                                  Tab(text: AppStrings.t('notes', hi)),
+                                  Tab(text: AppStrings.t('pyqs', hi)),
+                                  Tab(text: AppStrings.t('mock', hi)),
+                                ],
                               ),
                             ),
-                            Text(
-                              '${activeVideo.duration} • Part ${_activeVideoIndex + 1} of ${widget.subTopic.videos.length}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: Colors.grey.shade600,
+
+                            // Tab Views
+                            Expanded(
+                              child: TabBarView(
+                                children: [
+                                  NotesTab(
+                                    notesEn: widget.subTopic.notesContent,
+                                    notesHi: widget.subTopic.notesContentHi ??
+                                        widget.subTopic.notesContent,
+                                    accentColor: widget.unit.color,
+                                    isFullScreen: _isFullScreenStudy,
+                                    onToggleFullScreen: _toggleFullScreenStudy,
+                                  ),
+                                  PyqTab(
+                                    questions: widget.subTopic.pyqQuestions,
+                                    accentColor: widget.unit.color,
+                                    isFullScreen: _isFullScreenStudy,
+                                    onToggleFullScreen: _toggleFullScreenStudy,
+                                  ),
+                                  PracticeMockTab(
+                                    questions: widget.subTopic.mockQuestions,
+                                    accentColor: widget.unit.color,
+                                    title:
+                                        '${widget.subTopic.code} Practice Mock',
+                                    unitNumber: widget.unit.unitNumber,
+                                    isFullScreen: _isFullScreenStudy,
+                                    onToggleFullScreen: _toggleFullScreenStudy,
+                                    onHighScore: () =>
+                                        setState(() => _celebrate = true),
+                                  ),
+                                ],
+                              ),
+                            ),
+
+                            // Fixed Bottom "Ask a Doubt" Bar (Exactly as requested!)
+                            SafeArea(
+                              top: false,
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 7,
+                                ),
+                                decoration: const BoxDecoration(
+                                  color: Colors.white,
+                                  border: Border(
+                                    top: BorderSide(color: Color(0xFFF3D1E0)),
+                                  ),
+                                ),
+                                child: SizedBox(
+                                  height: 38,
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: widget.unit.color,
+                                      side: BorderSide(color: widget.unit.color),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                    onPressed: () => _openAskDoubtSheet(hi),
+                                    icon: const Icon(
+                                      Icons.question_answer_rounded,
+                                      size: 17,
+                                    ),
+                                    label: Text(
+                                      AppStrings.t('ask_doubt', hi),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed: () {
-                          if (!isDone) _triggerCelebration();
-                          app.toggleComplete(widget.subTopic.id);
-                        },
-                        style: FilledButton.styleFrom(
-                          backgroundColor: isDone
-                              ? const Color(0xFF2E7D32)
-                              : widget.unit.color,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        icon: Icon(
-                          isDone
-                              ? Icons.check_circle_rounded
-                              : Icons.auto_awesome_rounded,
-                          size: 16,
-                        ),
-                        label: Text(
-                          isDone ? 'Completed' : 'Mark Done',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // 3. Multi-Video Switcher Chips
-                if (widget.subTopic.videos.length > 1)
-                  Container(
-                    height: 44,
-                    color: Colors.white,
-                    child: ListView.separated(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      scrollDirection: Axis.horizontal,
-                      itemCount: widget.subTopic.videos.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 8),
-                      itemBuilder: (_, idx) {
-                        final v = widget.subTopic.videos[idx];
-                        final selected = idx == _activeVideoIndex;
-                        return ChoiceChip(
-                          avatar: Icon(
-                            Icons.play_circle_fill_rounded,
-                            size: 16,
-                            color: selected ? Colors.white : widget.unit.color,
-                          ),
-                          label: Text(
-                            'Part ${idx + 1} (${v.duration})',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: selected
-                                  ? Colors.white
-                                  : const Color(0xFF3A1C33),
-                            ),
-                          ),
-                          selected: selected,
-                          selectedColor: widget.unit.color,
-                          onSelected: (_) => _switchVideo(idx),
-                        );
-                      },
                     ),
-                  ),
-
-                // 4. Four Interactive Study Tabs
-                Container(
-                  color: Colors.white,
-                  child: TabBar(
-                    labelColor: widget.unit.color,
-                    unselectedLabelColor: Colors.grey.shade600,
-                    indicatorColor: widget.unit.color,
-                    indicatorWeight: 3,
-                    labelStyle: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    tabs: const [
-                      Tab(icon: Icon(Icons.article_rounded, size: 19), text: 'Notes'),
-                      Tab(icon: Icon(Icons.style_rounded, size: 19), text: 'Cards'),
-                      Tab(icon: Icon(Icons.quiz_rounded, size: 19), text: 'Mock'),
-                      Tab(icon: Icon(Icons.history_edu_rounded, size: 19), text: 'PYQs'),
-                    ],
-                  ),
-                ),
-
-                // 5. Tab Views (Android 15-17 Edge-to-Edge Safe)
-                Expanded(
-                  child: SafeArea(
-                    top: false,
-                    child: TabBarView(
-                      children: [
-                        HtmlNotesTab(
-                          htmlContent: widget.subTopic.notesHtml,
-                          accentColor: widget.unit.color,
-                        ),
-                        FlashcardsTab(
-                          flashcards: widget.subTopic.flashcards,
-                          accentColor: widget.unit.color,
-                        ),
-                        PracticeMockTab(
-                          questions: widget.subTopic.mockQuestions,
-                          accentColor: widget.unit.color,
-                          title: '${widget.subTopic.code} Practice Mock',
-                          unitNumber: widget.unit.unitNumber,
-                          onHighScore: _triggerCelebration,
-                        ),
-                        PyqTab(
-                          questions: widget.subTopic.pyqQuestions,
-                          accentColor: widget.unit.color,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
+
+          // Cute Moving Unicorns & Emojis Every 3 Minutes in Full-Screen Study Mode!
+          Positioned.fill(
+            child: CuteStudyBuddyOverlay(active: _isFullScreenStudy),
+          ),
+
           if (_celebrate)
             Positioned.fill(
               child: PetalCelebrationOverlay(
@@ -336,27 +495,148 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
 }
 
 // ==========================================
-// TAB 1: LAZY VIRTUALIZED INTERACTIVE HTML NOTES (60 FPS)
+// REUSABLE CONTENT TOOLBAR (EN/HINDI SWITCH + FULL SCREEN BUTTON)
 // ==========================================
 
-class HtmlNotesTab extends StatefulWidget {
-  final String htmlContent;
+class _ContentTopBar extends StatelessWidget {
+  final bool localHi;
+  final ValueChanged<bool> onToggleLang;
   final Color accentColor;
+  final bool? isFullScreen;
+  final VoidCallback? onToggleFullScreen;
+  final Widget? trailing;
 
-  const HtmlNotesTab({
-    super.key,
-    required this.htmlContent,
+  const _ContentTopBar({
+    required this.localHi,
+    required this.onToggleLang,
     required this.accentColor,
+    this.isFullScreen,
+    this.onToggleFullScreen,
+    this.trailing,
   });
 
   @override
-  State<HtmlNotesTab> createState() => _HtmlNotesTabState();
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      color: const Color(0xFFFFF2F7),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          // Individual English / Hindi Switcher!
+          Row(
+            children: [
+              InkWell(
+                onTap: () => onToggleLang(!localHi),
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: accentColor),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.translate_rounded,
+                          size: 14, color: accentColor),
+                      const SizedBox(width: 5),
+                      Text(
+                        localHi ? 'हिंदी → EN' : 'EN → हिंदी',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: accentColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (onToggleFullScreen != null) ...[
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: onToggleFullScreen,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: (isFullScreen ?? false)
+                          ? accentColor
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: accentColor),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          (isFullScreen ?? false)
+                              ? Icons.fullscreen_exit_rounded
+                              : Icons.fullscreen_rounded,
+                          size: 14,
+                          color: (isFullScreen ?? false)
+                              ? Colors.white
+                              : accentColor,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          (isFullScreen ?? false)
+                              ? (localHi ? 'छोटा करें' : 'Exit Full')
+                              : (localHi ? 'फुल स्क्रीन' : 'Full Screen'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: (isFullScreen ?? false)
+                                ? Colors.white
+                                : accentColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (trailing != null) trailing!,
+        ],
+      ),
+    );
+  }
 }
 
-class _HtmlNotesTabState extends State<HtmlNotesTab>
+// ==========================================
+// TAB 1: NOTES TAB (NO PEARL/BLUSH/SEPIA — MAXIMUM READING SPACE!)
+// ==========================================
+
+class NotesTab extends StatefulWidget {
+  final String notesEn;
+  final String notesHi;
+  final Color accentColor;
+  final bool? isFullScreen;
+  final VoidCallback? onToggleFullScreen;
+
+  const NotesTab({
+    super.key,
+    required this.notesEn,
+    required this.notesHi,
+    required this.accentColor,
+    this.isFullScreen,
+    this.onToggleFullScreen,
+  });
+
+  @override
+  State<NotesTab> createState() => _NotesTabState();
+}
+
+class _NotesTabState extends State<NotesTab>
     with AutomaticKeepAliveClientMixin {
-  double _fontSize = 14.5;
-  int _themeMode = 0;
+  double _fontSize = 15.0;
+  bool? _localHi;
 
   @override
   bool get wantKeepAlive => true;
@@ -364,65 +644,45 @@ class _HtmlNotesTabState extends State<HtmlNotesTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    const bgColors = [Colors.white, Color(0xFFFFF5F8), Color(0xFFFBF6EA)];
-    const themeLabels = ['Pearl', 'Blush', 'Sepia'];
+    final hi = _localHi ?? SessionScope.of(context).isHindi;
 
     return Column(
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          color: const Color(0xFFFCE4EC).withAlpha(110),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        _ContentTopBar(
+          localHi: hi,
+          onToggleLang: (v) => setState(() => _localHi = v),
+          accentColor: widget.accentColor,
+          isFullScreen: widget.isFullScreen,
+          onToggleFullScreen: widget.onToggleFullScreen,
+          trailing: Row(
             children: [
-              Row(
-                children: List.generate(3, (i) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(
-                        themeLabels[i],
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      selected: _themeMode == i,
-                      selectedColor: widget.accentColor.withAlpha(45),
-                      onSelected: (_) => setState(() => _themeMode = i),
-                    ),
-                  );
-                }),
+              IconButton(
+                icon: const Icon(Icons.text_decrease, size: 18),
+                visualDensity: VisualDensity.compact,
+                onPressed: () {
+                  if (_fontSize > 12) setState(() => _fontSize -= 1);
+                },
               ),
-              Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.text_decrease, size: 18),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () {
-                      if (_fontSize > 12) setState(() => _fontSize -= 1);
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.text_increase, size: 18),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () {
-                      if (_fontSize < 22) setState(() => _fontSize += 1);
-                    },
-                  ),
-                ],
+              IconButton(
+                icon: const Icon(Icons.text_increase, size: 18),
+                visualDensity: VisualDensity.compact,
+                onPressed: () {
+                  if (_fontSize < 22) setState(() => _fontSize += 1);
+                },
               ),
             ],
           ),
         ),
         Expanded(
           child: Container(
-            color: bgColors[_themeMode],
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            color: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: HtmlWidget(
-              widget.htmlContent,
+              hi ? widget.notesHi : widget.notesEn,
               renderMode: RenderMode.listView,
               textStyle: TextStyle(
                 fontSize: _fontSize,
-                height: 1.55,
+                height: 1.58,
                 color: const Color(0xFF2D1B2A),
               ),
             ),
@@ -434,122 +694,40 @@ class _HtmlNotesTabState extends State<HtmlNotesTab>
 }
 
 // ==========================================
-// TAB 2: 3D FLIP FLASHCARDS
-// ==========================================
-
-class FlashcardsTab extends StatefulWidget {
-  final List<FlashcardItem> flashcards;
-  final Color accentColor;
-
-  const FlashcardsTab({
-    super.key,
-    required this.flashcards,
-    required this.accentColor,
-  });
-
-  @override
-  State<FlashcardsTab> createState() => _FlashcardsTabState();
-}
-
-class _FlashcardsTabState extends State<FlashcardsTab>
-    with AutomaticKeepAliveClientMixin {
-  int _index = 0;
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    if (widget.flashcards.isEmpty) {
-      return const Center(child: Text('Flashcards coming soon!'));
-    }
-
-    final card = widget.flashcards[_index];
-    return Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        children: [
-          Text(
-            'Card ${_index + 1} of ${widget.flashcards.length} • Active Recall',
-            style: TextStyle(
-              color: widget.accentColor,
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Expanded(
-            child: FlipFlashcard(
-              key: ValueKey(_index),
-              frontTitle: card.tag,
-              frontContent: card.front,
-              backContent: card.back,
-              accentColor: widget.accentColor,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _index > 0 ? () => setState(() => _index--) : null,
-                icon: const Icon(Icons.arrow_back_rounded),
-                label: const Text('Previous'),
-              ),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: widget.accentColor,
-                ),
-                onPressed: _index < widget.flashcards.length - 1
-                    ? () => setState(() => _index++)
-                    : () => setState(() => _index = 0),
-                icon: Icon(
-                  _index < widget.flashcards.length - 1
-                      ? Icons.arrow_forward_rounded
-                      : Icons.replay_rounded,
-                ),
-                label: Text(
-                  _index < widget.flashcards.length - 1 ? 'Next Card' : 'Restart',
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ==========================================
-// NTA QUESTION HEADER (MATCH TABLE & ASSERTION-REASON)
+// BILINGUAL NTA QUESTION HEADER
 // ==========================================
 
 class NtaQuestionHeader extends StatelessWidget {
   final QuizQuestion q;
   final Color accentColor;
+  final bool isHi;
 
   const NtaQuestionHeader({
     super.key,
     required this.q,
     required this.accentColor,
+    required this.isHi,
   });
 
   @override
   Widget build(BuildContext context) {
+    final assertion = q.assertionFor(isHi);
+    final reason = q.reasonFor(isHi);
+    final rows = q.matchRowsFor(isHi);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          q.question,
+          q.textFor(isHi),
           style: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w600,
-            height: 1.4,
+            height: 1.42,
             color: Color(0xFF2D1B2A),
           ),
         ),
-        if (q.assertion != null && q.reason != null) ...[
+        if (assertion != null && reason != null) ...[
           const SizedBox(height: 10),
           Container(
             width: double.infinity,
@@ -564,22 +742,22 @@ class NtaQuestionHeader extends StatelessWidget {
               children: [
                 Text(
                   q.type == QuestionType.statement
-                      ? 'Statement I: ${q.assertion}'
-                      : 'Assertion (A): ${q.assertion}',
+                      ? '${isHi ? "कथन I" : "Statement I"}: $assertion'
+                      : '${isHi ? "अभिकथन (A)" : "Assertion (A)"}: $assertion',
                   style: const TextStyle(fontSize: 13.5, height: 1.4),
                 ),
                 const Divider(height: 14),
                 Text(
                   q.type == QuestionType.statement
-                      ? 'Statement II: ${q.reason}'
-                      : 'Reason (R): ${q.reason}',
+                      ? '${isHi ? "कथन II" : "Statement II"}: $reason'
+                      : '${isHi ? "कारण (R)" : "Reason (R)"}: $reason',
                   style: const TextStyle(fontSize: 13.5, height: 1.4),
                 ),
               ],
             ),
           ),
         ],
-        if (q.matchRows != null && q.matchRows!.isNotEmpty) ...[
+        if (rows != null && rows.isNotEmpty) ...[
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
@@ -588,24 +766,30 @@ class NtaQuestionHeader extends StatelessWidget {
               children: [
                 TableRow(
                   decoration: BoxDecoration(color: accentColor.withAlpha(30)),
-                  children: const [
+                  children: [
                     Padding(
-                      padding: EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(8),
                       child: Text(
-                        'List I',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        isHi ? 'सूची I' : 'List I',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                     Padding(
-                      padding: EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(8),
                       child: Text(
-                        'List II',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        isHi ? 'सूची II' : 'List II',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                   ],
                 ),
-                ...q.matchRows!.map(
+                ...rows.map(
                   (row) => TableRow(
                     decoration: const BoxDecoration(color: Colors.white),
                     children: [
@@ -633,7 +817,255 @@ class NtaQuestionHeader extends StatelessWidget {
 }
 
 // ==========================================
-// TAB 3: ZERO-REBUILD 60 FPS NTA PRACTICE MOCK
+// TAB 2: PYQ TAB (BILINGUAL SWITCH + FULL SCREEN)
+// ==========================================
+
+class PyqTab extends StatefulWidget {
+  final List<QuizQuestion> questions;
+  final Color accentColor;
+  final bool isMistakeMode;
+  final bool? isFullScreen;
+  final VoidCallback? onToggleFullScreen;
+
+  const PyqTab({
+    super.key,
+    required this.questions,
+    required this.accentColor,
+    this.isMistakeMode = false,
+    this.isFullScreen,
+    this.onToggleFullScreen,
+  });
+
+  @override
+  State<PyqTab> createState() => _PyqTabState();
+}
+
+class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
+  final Map<String, int> _attempted = {};
+  final Set<String> _expanded = {};
+  bool? _localHi;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final app = AppScope.of(context);
+    final hi = _localHi ?? SessionScope.of(context).isHindi;
+
+    if (widget.questions.isEmpty) {
+      return Center(
+        child: Text(hi ? 'अभी कोई प्रश्न नहीं है ✨' : 'No questions here yet ✨'),
+      );
+    }
+
+    return Column(
+      children: [
+        _ContentTopBar(
+          localHi: hi,
+          onToggleLang: (v) => setState(() => _localHi = v),
+          accentColor: widget.accentColor,
+          isFullScreen: widget.isFullScreen,
+          onToggleFullScreen: widget.onToggleFullScreen,
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.all(14),
+            itemCount: widget.questions.length,
+            itemBuilder: (context, idx) {
+              final q = widget.questions[idx];
+              final opts = q.optionsFor(hi);
+              final picked = _attempted[q.id];
+              final answered = picked != null;
+
+              return PetalEntrance(
+                index: idx,
+                child: Card(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              widget.isMistakeMode
+                                  ? '${hi ? "गलती" : "Mistake"} #${idx + 1}'
+                                  : 'PYQ #${idx + 1}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: widget.accentColor,
+                              ),
+                            ),
+                            if (q.yearTag != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF0F5),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: widget.accentColor.withAlpha(90),
+                                  ),
+                                ),
+                                child: Text(
+                                  q.yearTag!,
+                                  style: TextStyle(
+                                    color: widget.accentColor,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        NtaQuestionHeader(
+                          q: q,
+                          accentColor: widget.accentColor,
+                          isHi: hi,
+                        ),
+                        const SizedBox(height: 12),
+                        ...List.generate(opts.length, (optIdx) {
+                          Color border = Colors.grey.shade300;
+                          Color bg = Colors.white;
+                          IconData? icon;
+                          Color? iconColor;
+
+                          if (answered) {
+                            if (optIdx == q.correctIndex) {
+                              border = Colors.green;
+                              bg = Colors.green.shade50;
+                              icon = Icons.check_circle;
+                              iconColor = Colors.green;
+                            } else if (optIdx == picked) {
+                              border = Colors.red;
+                              bg = Colors.red.shade50;
+                              icon = Icons.cancel;
+                              iconColor = Colors.red;
+                            }
+                          }
+
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: InkWell(
+                              onTap: answered
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        _attempted[q.id] = optIdx;
+                                        _expanded.add(q.id);
+                                      });
+                                      if (optIdx != q.correctIndex) {
+                                        app.addMistake(q.id);
+                                      }
+                                    },
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: bg,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: border, width: 1.4),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      '${String.fromCharCode(65 + optIdx)}. ',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    Expanded(child: Text(opts[optIdx])),
+                                    if (icon != null)
+                                      Icon(icon, color: iconColor, size: 19),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () {
+                                setState(() {
+                                  if (_expanded.contains(q.id)) {
+                                    _expanded.remove(q.id);
+                                  } else {
+                                    _expanded.add(q.id);
+                                  }
+                                });
+                              },
+                              icon: const Icon(Icons.lightbulb_outline, size: 17),
+                              label: Text(
+                                _expanded.contains(q.id)
+                                    ? (hi ? 'हल छिपाएं' : 'Hide Solution')
+                                    : (hi ? 'हल देखें' : 'View Solution'),
+                              ),
+                            ),
+                            if (widget.isMistakeMode)
+                              TextButton.icon(
+                                onPressed: () => app.removeMistake(q.id),
+                                icon: const Icon(
+                                  Icons.check_circle_outline,
+                                  size: 17,
+                                  color: Colors.green,
+                                ),
+                                label: Text(
+                                  hi ? 'सीख लिया' : 'Mastered',
+                                  style: const TextStyle(color: Colors.green),
+                                ),
+                              )
+                            else if (answered)
+                              TextButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _attempted.remove(q.id);
+                                    _expanded.remove(q.id);
+                                  });
+                                },
+                                child: Text(hi ? 'पुनः प्रयास' : 'Reset'),
+                              ),
+                          ],
+                        ),
+                        SmoothExpand(
+                          expanded: _expanded.contains(q.id),
+                          child: Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(top: 6),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF3E5F5),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${hi ? "व्याख्या" : "Solution"}: ${q.explanationFor(hi)}',
+                              style: const TextStyle(fontSize: 13.5, height: 1.4),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ==========================================
+// TAB 3: MOCK TEST TAB (BILINGUAL SWITCH + FULL SCREEN + ZERO-REBUILD TIMER)
 // ==========================================
 
 class PracticeMockTab extends StatefulWidget {
@@ -641,6 +1073,8 @@ class PracticeMockTab extends StatefulWidget {
   final Color accentColor;
   final String title;
   final int unitNumber;
+  final bool? isFullScreen;
+  final VoidCallback? onToggleFullScreen;
   final VoidCallback? onHighScore;
 
   const PracticeMockTab({
@@ -649,6 +1083,8 @@ class PracticeMockTab extends StatefulWidget {
     required this.accentColor,
     required this.title,
     this.unitNumber = 0,
+    this.isFullScreen,
+    this.onToggleFullScreen,
     this.onHighScore,
   });
 
@@ -662,9 +1098,9 @@ class _PracticeMockTabState extends State<PracticeMockTab>
   bool _submitted = false;
   int _idx = 0;
   final Map<int, int> _answers = {};
-  final Set<int> _flagged = {};
   Timer? _timer;
   final ValueNotifier<int> _secondsLeft = ValueNotifier<int>(180);
+  bool? _localHi;
 
   @override
   bool get wantKeepAlive => true;
@@ -683,14 +1119,12 @@ class _PracticeMockTabState extends State<PracticeMockTab>
       _submitted = false;
       _idx = 0;
       _answers.clear();
-      _flagged.clear();
     });
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_secondsLeft.value <= 1) {
         _submit();
       } else {
-        // Zero-rebuild update for locked 60fps on budget phones!
         _secondsLeft.value = _secondsLeft.value - 1;
       }
     });
@@ -732,66 +1166,82 @@ class _PracticeMockTabState extends State<PracticeMockTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final hi = _localHi ?? SessionScope.of(context).isHindi;
+
     if (widget.questions.isEmpty) {
-      return const Center(child: Text('Mock questions coming soon!'));
+      return Center(
+        child: Text(hi ? 'मॉक प्रश्न जल्द आ रहे हैं!' : 'Mock questions coming soon!'),
+      );
     }
 
     if (!_started) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-              side: const BorderSide(color: Color(0xFFF3D1E0)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircleAvatar(
-                    radius: 30,
-                    backgroundColor: widget.accentColor.withAlpha(28),
-                    child: Icon(
-                      Icons.auto_awesome_rounded,
-                      size: 30,
-                      color: widget.accentColor,
+      return Column(
+        children: [
+          _ContentTopBar(
+            localHi: hi,
+            onToggleLang: (v) => setState(() => _localHi = v),
+            accentColor: widget.accentColor,
+            isFullScreen: widget.isFullScreen,
+            onToggleFullScreen: widget.onToggleFullScreen,
+          ),
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircleAvatar(
+                          radius: 28,
+                          backgroundColor: widget.accentColor.withAlpha(28),
+                          child: Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 28,
+                            color: widget.accentColor,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          widget.title,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          hi
+                              ? '${widget.questions.length} प्रश्न • ${widget.questions.length * 2} अंक'
+                              : '${widget.questions.length} Questions • ${widget.questions.length * 2} Marks',
+                          style: TextStyle(color: Colors.grey.shade600),
+                        ),
+                        const SizedBox(height: 18),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: _start,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: widget.accentColor,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                            ),
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: Text(
+                              hi ? 'मॉक टेस्ट शुरू करें' : 'Start Practice Mock',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Text(
-                    widget.title,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${widget.questions.length} NTA Questions • ${widget.questions.length * 2} Marks\nWrong answers auto-save to Mistake Notebook',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 12.5),
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _start,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: widget.accentColor,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('Start Practice Mock'),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
+        ],
       );
     }
 
@@ -802,175 +1252,149 @@ class _PracticeMockTabState extends State<PracticeMockTab>
       }
       final pct = ((correct / widget.questions.length) * 100).round();
 
-      return ListView(
-        padding: const EdgeInsets.all(16),
+      return Column(
         children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [widget.accentColor, const Color(0xFF7B1FA2)],
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
+          _ContentTopBar(
+            localHi: hi,
+            onToggleLang: (v) => setState(() => _localHi = v),
+            accentColor: widget.accentColor,
+            isFullScreen: widget.isFullScreen,
+            onToggleFullScreen: widget.onToggleFullScreen,
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
               children: [
-                Text(
-                  pct >= 60 ? 'Wonderful Effort! ✨' : 'Keep Blooming! 🌸',
-                  style: const TextStyle(
-                    color: Colors.amberAccent,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [widget.accentColor, const Color(0xFF7B1FA2)],
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        '${correct * 2} / ${widget.questions.length * 2} ${hi ? "अंक" : "Marks"}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        '$correct / ${widget.questions.length} ($pct%)',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                      const SizedBox(height: 10),
+                      ElevatedButton.icon(
+                        onPressed: _start,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  '${correct * 2} / ${widget.questions.length * 2} Marks',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 30,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  '$correct of ${widget.questions.length} Correct ($pct% Accuracy)',
-                  style: const TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: _start,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Try Again'),
-                ),
+                const SizedBox(height: 14),
+                ...List.generate(widget.questions.length, (i) {
+                  final q = widget.questions[i];
+                  final opts = q.optionsFor(hi);
+                  final ok = _answers[i] == q.correctIndex;
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: Padding(
+                      padding: const EdgeInsets.all(13),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                ok ? Icons.check_circle : Icons.cancel,
+                                color: ok ? Colors.green : Colors.red,
+                                size: 19,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Q${i + 1}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          NtaQuestionHeader(
+                            q: q,
+                            accentColor: widget.accentColor,
+                            isHi: hi,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${hi ? "सही उत्तर" : "Correct"}: ${opts[q.correctIndex]}',
+                            style: TextStyle(
+                              color: Colors.green.shade800,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            q.explanationFor(hi),
+                            style: TextStyle(
+                              color: Colors.grey.shade700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          ...List.generate(widget.questions.length, (i) {
-            final q = widget.questions[i];
-            final userAns = _answers[i];
-            final ok = userAns == q.correctIndex;
-            return Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          ok ? Icons.check_circle : Icons.cancel,
-                          color: ok ? Colors.green : Colors.red,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Q${i + 1} (${ok ? "+2" : "Saved to Mistakes"})',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    NtaQuestionHeader(q: q, accentColor: widget.accentColor),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Correct: ${q.options[q.correctIndex]}',
-                      style: TextStyle(
-                        color: Colors.green.shade800,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Explanation: ${q.explanation}',
-                      style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
         ],
       );
     }
 
     final q = widget.questions[_idx];
+    final opts = q.optionsFor(hi);
     final chosen = _answers[_idx];
 
     return Column(
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          color: const Color(0xFFFFF0F5),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Question ${_idx + 1} / ${widget.questions.length}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+        _ContentTopBar(
+          localHi: hi,
+          onToggleLang: (v) => setState(() => _localHi = v),
+          accentColor: widget.accentColor,
+          isFullScreen: widget.isFullScreen,
+          onToggleFullScreen: widget.onToggleFullScreen,
+          trailing: ValueListenableBuilder<int>(
+            valueListenable: _secondsLeft,
+            builder: (_, sec, __) => Text(
+              'Q${_idx + 1}/${widget.questions.length}  ⏱ ${_fmt(sec)}',
+              style: TextStyle(
+                color: widget.accentColor,
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
               ),
-              Row(
-                children: [
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(
-                      _flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag,
-                      color: _flagged.contains(_idx)
-                          ? Colors.purple
-                          : Colors.grey.shade700,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        if (_flagged.contains(_idx)) {
-                          _flagged.remove(_idx);
-                        } else {
-                          _flagged.add(_idx);
-                        }
-                      });
-                    },
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: widget.accentColor),
-                    ),
-                    child: ValueListenableBuilder<int>(
-                      valueListenable: _secondsLeft,
-                      builder: (_, sec, __) => Text(
-                        '⏱ ${_fmt(sec)}',
-                        style: TextStyle(
-                          color: widget.accentColor,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(15),
             children: [
-              NtaQuestionHeader(q: q, accentColor: widget.accentColor),
+              NtaQuestionHeader(q: q, accentColor: widget.accentColor, isHi: hi),
               const SizedBox(height: 14),
-              ...List.generate(q.options.length, (optIdx) {
+              ...List.generate(opts.length, (optIdx) {
                 final selected = chosen == optIdx;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: BloomScaleTap(
                     onTap: () => setState(() => _answers[_idx] = optIdx),
                     child: Container(
-                      padding: const EdgeInsets.all(13),
+                      padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: selected
                             ? widget.accentColor.withAlpha(24)
@@ -1000,7 +1424,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                             ),
                           ),
                           const SizedBox(width: 12),
-                          Expanded(child: Text(q.options[optIdx])),
+                          Expanded(child: Text(opts[optIdx])),
                         ],
                       ),
                     ),
@@ -1011,14 +1435,14 @@ class _PracticeMockTabState extends State<PracticeMockTab>
           ),
         ),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           color: Colors.white,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               OutlinedButton(
                 onPressed: _idx > 0 ? () => setState(() => _idx--) : null,
-                child: const Text('Previous'),
+                child: Text(hi ? 'पिछला' : 'Previous'),
               ),
               if (_idx < widget.questions.length - 1)
                 FilledButton(
@@ -1026,7 +1450,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                     backgroundColor: widget.accentColor,
                   ),
                   onPressed: () => setState(() => _idx++),
-                  child: const Text('Save & Next'),
+                  child: Text(hi ? 'अगला' : 'Save & Next'),
                 )
               else
                 FilledButton(
@@ -1034,234 +1458,12 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                     backgroundColor: const Color(0xFF2E7D32),
                   ),
                   onPressed: _submit,
-                  child: const Text('Submit Mock'),
+                  child: Text(hi ? 'सबमिट करें' : 'Submit'),
                 ),
             ],
           ),
         ),
       ],
-    );
-  }
-}
-
-// ==========================================
-// TAB 4: INTERACTIVE PYQ TAB (SILKY SMOOTH EXPAND)
-// ==========================================
-
-class PyqTab extends StatefulWidget {
-  final List<QuizQuestion> questions;
-  final Color accentColor;
-  final bool isMistakeMode;
-
-  const PyqTab({
-    super.key,
-    required this.questions,
-    required this.accentColor,
-    this.isMistakeMode = false,
-  });
-
-  @override
-  State<PyqTab> createState() => _PyqTabState();
-}
-
-class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
-  final Map<String, int> _attempted = {};
-  final Set<String> _expanded = {};
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    final app = AppScope.of(context);
-
-    if (widget.questions.isEmpty) {
-      return const Center(child: Text('No questions here yet ✨'));
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(14),
-      itemCount: widget.questions.length,
-      itemBuilder: (context, idx) {
-        final q = widget.questions[idx];
-        final picked = _attempted[q.id];
-        final answered = picked != null;
-
-        return PetalEntrance(
-          index: idx,
-          child: Card(
-            margin: const EdgeInsets.only(bottom: 14),
-            child: Padding(
-              padding: const EdgeInsets.all(15),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        widget.isMistakeMode
-                            ? 'Mistake #${idx + 1}'
-                            : 'PYQ #${idx + 1}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: widget.accentColor,
-                        ),
-                      ),
-                      if (q.yearTag != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFF0F5),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: widget.accentColor.withAlpha(90),
-                            ),
-                          ),
-                          child: Text(
-                            q.yearTag!,
-                            style: TextStyle(
-                              color: widget.accentColor,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  NtaQuestionHeader(q: q, accentColor: widget.accentColor),
-                  const SizedBox(height: 12),
-                  ...List.generate(q.options.length, (optIdx) {
-                    Color border = Colors.grey.shade300;
-                    Color bg = Colors.white;
-                    IconData? icon;
-                    Color? iconColor;
-
-                    if (answered) {
-                      if (optIdx == q.correctIndex) {
-                        border = Colors.green;
-                        bg = Colors.green.shade50;
-                        icon = Icons.check_circle;
-                        iconColor = Colors.green;
-                      } else if (optIdx == picked) {
-                        border = Colors.red;
-                        bg = Colors.red.shade50;
-                        icon = Icons.cancel;
-                        iconColor = Colors.red;
-                      }
-                    }
-
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: InkWell(
-                        onTap: answered
-                            ? null
-                            : () {
-                                setState(() {
-                                  _attempted[q.id] = optIdx;
-                                  _expanded.add(q.id);
-                                });
-                                if (optIdx != q.correctIndex) {
-                                  app.addMistake(q.id);
-                                }
-                              },
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          padding: const EdgeInsets.all(11),
-                          decoration: BoxDecoration(
-                            color: bg,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: border, width: 1.4),
-                          ),
-                          child: Row(
-                            children: [
-                              Text(
-                                '${String.fromCharCode(65 + optIdx)}. ',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Expanded(child: Text(q.options[optIdx])),
-                              if (icon != null)
-                                Icon(icon, color: iconColor, size: 19),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      TextButton.icon(
-                        onPressed: () {
-                          setState(() {
-                            if (_expanded.contains(q.id)) {
-                              _expanded.remove(q.id);
-                            } else {
-                              _expanded.add(q.id);
-                            }
-                          });
-                        },
-                        icon: const Icon(Icons.lightbulb_outline, size: 17),
-                        label: Text(
-                          _expanded.contains(q.id)
-                              ? 'Hide Solution'
-                              : 'View Solution',
-                        ),
-                      ),
-                      if (widget.isMistakeMode)
-                        TextButton.icon(
-                          onPressed: () => app.removeMistake(q.id),
-                          icon: const Icon(
-                            Icons.check_circle_outline,
-                            size: 17,
-                            color: Colors.green,
-                          ),
-                          label: const Text(
-                            'Mark Mastered',
-                            style: TextStyle(color: Colors.green),
-                          ),
-                        )
-                      else if (answered)
-                        TextButton(
-                          onPressed: () {
-                            setState(() {
-                              _attempted.remove(q.id);
-                              _expanded.remove(q.id);
-                            });
-                          },
-                          child: const Text('Reset'),
-                        ),
-                    ],
-                  ),
-                  SmoothExpand(
-                    expanded: _expanded.contains(q.id),
-                    child: Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.only(top: 6),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF3E5F5),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'Solution: ${q.explanation}',
-                        style: const TextStyle(fontSize: 13.5, height: 1.4),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }
@@ -1278,7 +1480,7 @@ class StandaloneUnitMockScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: unit.color,
         foregroundColor: Colors.white,
-        title: Text('${unit.romanNumeral} Full Mock'),
+        title: Text('${unit.romanNumeral} Mock Test'),
       ),
       body: SafeArea(
         top: false,
