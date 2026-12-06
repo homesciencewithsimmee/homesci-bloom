@@ -20,8 +20,17 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Generate Android Folder
-        run: flutter create . --project-name homesci_bloom_net --org com.homescibloom
+      - name: Auto-Collect All Our Files & Generate Android Folder
+        run: |
+          mkdir -p /tmp/my_code/lib
+          find . -maxdepth 10 -type f -name "*.dart" -exec cp {} /tmp/my_code/lib/ \;
+          find . -maxdepth 10 -type f -name "pubspec.yaml" -exec cp {} /tmp/my_code/pubspec.yaml \;
+          rm -rf lib Lib
+          flutter create . --project-name homesci_bloom_net --org com.homescibloom --platforms=android
+          rm -rf lib
+          cp -r /tmp/my_code/lib ./
+          cp /tmp/my_code/pubspec.yaml ./
+          ls -la lib/
 
       - name: Configure App Name, Permissions & Android 11-17 Smoothness
         run: |
