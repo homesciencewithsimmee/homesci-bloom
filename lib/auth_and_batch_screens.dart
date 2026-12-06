@@ -1,123 +1,130 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'animations.dart';
-import 'models_and_data.dart';
+import 'app_strings_and_notifications.dart';
 
 // ==========================================
-// DYNAMIC UGC NET SESSION CALCULATOR (AUTO-UPDATES JAN-JUN & JUL-DEC!)
+// DYNAMIC UGC NET SESSION CALCULATOR (ACTIVE-ONLY CLICKABLE)
 // ==========================================
 
 class BatchOption {
   final String id;
-  final String title;
-  final String teachingWindow;
-  final String badgeText;
-  final DateTime examDate;
-  final bool isLiveNow;
+  final String titleEn;
+  final String titleHi;
+  final String periodEn;
+  final String periodHi;
+  final bool isActive;
   final Color primaryColor;
   final Color secondaryColor;
 
   const BatchOption({
     required this.id,
-    required this.title,
-    required this.teachingWindow,
-    required this.badgeText,
-    required this.examDate,
-    required this.isLiveNow,
+    required this.titleEn,
+    required this.titleHi,
+    required this.periodEn,
+    required this.periodHi,
+    required this.isActive,
     required this.primaryColor,
     required this.secondaryColor,
   });
-
-  int get daysLeft {
-    final diff = examDate.difference(DateTime.now()).inDays;
-    return diff < 0 ? 0 : diff;
-  }
 }
 
-/// Automatically updates according to today's date:
-/// • Jan – June  => Active: June (Year)   | Next: December (Year)
-/// • July – Dec  => Active: Dec (Year)    | Next: June (Year + 1)
+/// Auto-updates based on today's date:
+/// • Jan – June  => June Session ACTIVE (clickable) | December Session DISABLED (grey)
+/// • July – Dec  => December Session ACTIVE (clickable) | June Session DISABLED (grey)
 List<BatchOption> getDynamicUgcNetBatches() {
   final now = DateTime.now();
   final y = now.year;
 
   if (now.month <= 6) {
-    // Currently teaching Jan -> June for June Session
     return [
       BatchOption(
         id: 'jun_$y',
-        title: 'June $y Session',
-        teachingWindow: 'Teaching Batch: January – June $y',
-        badgeText: '🌸 LIVE TEACHING NOW',
-        examDate: DateTime(y, 6, 18),
-        isLiveNow: true,
+        titleEn: 'June $y Session',
+        titleHi: 'जून $y सत्र',
+        periodEn: 'Teaching Period: January to June $y',
+        periodHi: 'शिक्षण अवधि: जनवरी से जून $y',
+        isActive: true,
         primaryColor: const Color(0xFFC2185B),
         secondaryColor: const Color(0xFF880E4F),
       ),
       BatchOption(
         id: 'dec_$y',
-        title: 'December $y Session',
-        teachingWindow: 'Teaching Batch: July – December $y',
-        badgeText: '✨ NEXT TARGET BATCH',
-        examDate: DateTime(y, 12, 18),
-        isLiveNow: false,
-        primaryColor: const Color(0xFF7E57C2),
-        secondaryColor: const Color(0xFF4A148C),
+        titleEn: 'December $y Session',
+        titleHi: 'दिसंबर $y सत्र',
+        periodEn: 'Teaching Period: July to December $y',
+        periodHi: 'शिक्षण अवधि: जुलाई से दिसंबर $y',
+        isActive: false,
+        primaryColor: Colors.grey.shade500,
+        secondaryColor: Colors.grey.shade600,
       ),
     ];
   } else {
-    // Currently teaching July -> Dec for December Session
     return [
       BatchOption(
         id: 'dec_$y',
-        title: 'December $y Session',
-        teachingWindow: 'Teaching Batch: July – December $y',
-        badgeText: '🌸 LIVE TEACHING NOW',
-        examDate: DateTime(y, 12, 18),
-        isLiveNow: true,
+        titleEn: 'December $y Session',
+        titleHi: 'दिसंबर $y सत्र',
+        periodEn: 'Teaching Period: July to December $y',
+        periodHi: 'शिक्षण अवधि: जुलाई से दिसंबर $y',
+        isActive: true,
         primaryColor: const Color(0xFFC2185B),
         secondaryColor: const Color(0xFF880E4F),
       ),
       BatchOption(
         id: 'jun_${y + 1}',
-        title: 'June ${y + 1} Session',
-        teachingWindow: 'Teaching Batch: January – June ${y + 1}',
-        badgeText: '✨ UPCOMING TARGET BATCH',
-        examDate: DateTime(y + 1, 6, 18),
-        isLiveNow: false,
-        primaryColor: const Color(0xFF7E57C2),
-        secondaryColor: const Color(0xFF4A148C),
+        titleEn: 'June ${y + 1} Session',
+        titleHi: 'जून ${y + 1} सत्र',
+        periodEn: 'Teaching Period: January to June ${y + 1}',
+        periodHi: 'शिक्षण अवधि: जनवरी से जून ${y + 1}',
+        isActive: false,
+        primaryColor: Colors.grey.shade500,
+        secondaryColor: Colors.grey.shade600,
       ),
     ];
   }
 }
 
 // ==========================================
-// USER SESSION CONTROLLER (GMAIL ONLY + BATCH SELECTION)
+// USER SESSION CONTROLLER (GOOGLE ACCOUNT + BATCH + LANGUAGE)
 // ==========================================
 
 class UserSessionController extends ChangeNotifier {
+  // Optional: Paste your Google Cloud Web Client ID here once you link Firebase/Google Cloud
+  static const String googleServerClientId = '';
+
   static const _emailKey = 'simmee_user_gmail';
+  static const _nameKey = 'simmee_user_name';
   static const _batchIdKey = 'simmee_batch_id';
   static const _batchTitleKey = 'simmee_batch_title';
+  static const _langKey = 'simmee_lang_is_hi';
+  static const _langChosenKey = 'simmee_lang_chosen';
 
   String? _userGmail;
+  String? _userName;
   String? _selectedBatchId;
   String? _selectedBatchTitle;
+  bool _isHindi = false;
+  bool _hasChosenLanguage = false;
 
   String? get userGmail => _userGmail;
   String? get selectedBatchId => _selectedBatchId;
   String? get selectedBatchTitle => _selectedBatchTitle;
+  bool get isHindi => _isHindi;
+  bool get hasChosenLanguage => _hasChosenLanguage;
 
   bool get isLoggedIn => _userGmail != null && _userGmail!.isNotEmpty;
   bool get hasSelectedBatch =>
       _selectedBatchTitle != null && _selectedBatchTitle!.isNotEmpty;
 
   String get displayName {
+    if (_userName != null && _userName!.trim().isNotEmpty) return _userName!;
     if (_userGmail == null || !_userGmail!.contains('@')) return 'Scholar';
-    final raw = _userGmail!.split('@').first.replaceAll(RegExp(r'[._0-9]+'), ' ').trim();
+    final raw =
+        _userGmail!.split('@').first.replaceAll(RegExp(r'[._0-9]+'), ' ').trim();
     if (raw.isEmpty) return 'Scholar';
     return raw[0].toUpperCase() + raw.substring(1);
   }
@@ -125,26 +132,42 @@ class UserSessionController extends ChangeNotifier {
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _userGmail = prefs.getString(_emailKey);
+    _userName = prefs.getString(_nameKey);
     _selectedBatchId = prefs.getString(_batchIdKey);
     _selectedBatchTitle = prefs.getString(_batchTitleKey);
+    _isHindi = prefs.getBool(_langKey) ?? false;
+    _hasChosenLanguage = prefs.getBool(_langChosenKey) ?? false;
     notifyListeners();
   }
 
-  Future<void> loginWithGmail(String gmail) async {
-    _userGmail = gmail.trim().toLowerCase();
+  Future<void> loginWithGoogleAccount(String email, String? name) async {
+    _userGmail = email.trim().toLowerCase();
+    _userName = name?.trim();
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_emailKey, _userGmail!);
+    if (_userName != null && _userName!.isNotEmpty) {
+      await prefs.setString(_nameKey, _userName!);
+    }
   }
 
-  Future<void> selectBatch(BatchOption batch, StudyAppController app) async {
+  Future<void> selectBatch(BatchOption batch) async {
     _selectedBatchId = batch.id;
-    _selectedBatchTitle = batch.title;
-    await app.setTargetExamDate(batch.examDate);
+    _selectedBatchTitle = batch.titleEn;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_batchIdKey, batch.id);
-    await prefs.setString(_batchTitleKey, batch.title);
+    await prefs.setString(_batchTitleKey, batch.titleEn);
+  }
+
+  Future<void> setLanguage(bool hindi) async {
+    _isHindi = hindi;
+    _hasChosenLanguage = true;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_langKey, hindi);
+    await prefs.setBool(_langChosenKey, true);
+    MotivationNotificationService.scheduleDailyQuotes(isHindi: hindi);
   }
 
   Future<void> clearBatchForSwitch() async {
@@ -157,14 +180,21 @@ class UserSessionController extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
     _userGmail = null;
+    _userName = null;
     _selectedBatchId = null;
     _selectedBatchTitle = null;
+    _hasChosenLanguage = false;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_emailKey);
+    await prefs.remove(_nameKey);
     await prefs.remove(_batchIdKey);
     await prefs.remove(_batchTitleKey);
+    await prefs.remove(_langChosenKey);
   }
 }
 
@@ -183,12 +213,11 @@ class SessionScope extends InheritedNotifier<UserSessionController> {
 }
 
 // ==========================================
-// CUSTOM APP BRAND LOGO WIDGET
+// BRAND LOGO & AMBIENT FEMININE BACKGROUND (60 FPS)
 // ==========================================
 
 class AppBrandLogo extends StatelessWidget {
   final double size;
-
   const AppBrandLogo({super.key, this.size = 96});
 
   @override
@@ -197,9 +226,9 @@ class AppBrandLogo extends StatelessWidget {
       width: size,
       height: size,
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         shape: BoxShape.circle,
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           colors: [Color(0xFFF48FB1), Color(0xFFFFD54F), Color(0xFFCE93D8)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -223,13 +252,8 @@ class AppBrandLogo extends StatelessWidget {
   }
 }
 
-// ==========================================
-// 60 FPS FEMININE DRIFTING PETALS & SPARKLES BACKGROUND
-// ==========================================
-
 class FeminineAmbientBackground extends StatefulWidget {
   final Widget child;
-
   const FeminineAmbientBackground({super.key, required this.child});
 
   @override
@@ -344,7 +368,8 @@ class _AmbientPetalPainter extends CustomPainter {
       final m = motes[i];
       final yNorm = (m.yOffset + t) % 1.0;
       final y = yNorm * size.height;
-      final x = (m.x + math.sin(t * math.pi * 2 + m.phase) * m.drift) * size.width;
+      final x =
+          (m.x + math.sin(t * math.pi * 2 + m.phase) * m.drift) * size.width;
       paintObj.color = m.color.withAlpha(m.isSparkle ? 140 : 85);
 
       if (m.isSparkle) {
@@ -378,10 +403,6 @@ class _AmbientPetalPainter extends CustomPainter {
   bool shouldRepaint(covariant _AmbientPetalPainter oldDelegate) => false;
 }
 
-// ==========================================
-// CRISP 4-COLOR GOOGLE 'G' LOGO PAINTER
-// ==========================================
-
 class GoogleGIcon extends StatelessWidget {
   final double size;
   const GoogleGIcon({super.key, this.size = 22});
@@ -411,20 +432,15 @@ class _GoogleGPainter extends CustomPainter {
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.butt;
 
-    // Red top
     p.color = const Color(0xFFEA4335);
     canvas.drawArc(rect, -math.pi * 0.78, math.pi * 0.56, false, p);
-    // Yellow left
     p.color = const Color(0xFFFBBC05);
     canvas.drawArc(rect, math.pi * 0.78, math.pi * 0.44, false, p);
-    // Green bottom
     p.color = const Color(0xFF34A853);
     canvas.drawArc(rect, math.pi * 0.22, math.pi * 0.56, false, p);
-    // Blue right
     p.color = const Color(0xFF4285F4);
     canvas.drawArc(rect, -math.pi * 0.04, math.pi * 0.28, false, p);
 
-    // Blue crossbar
     final barPaint = Paint()
       ..color = const Color(0xFF4285F4)
       ..strokeWidth = stroke * 0.9
@@ -441,7 +457,7 @@ class _GoogleGPainter extends CustomPainter {
 }
 
 // ==========================================
-// SCREEN 1: GOOGLE GMAIL-ONLY LOGIN SCREEN (NO MOBILE NUMBER!)
+// SCREEN 1: GOOGLE ACCOUNT PICKER LOGIN PAGE
 // ==========================================
 
 class GoogleLoginScreen extends StatefulWidget {
@@ -475,127 +491,107 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
     super.dispose();
   }
 
-  Future<void> _onGoogleTap() async {
+  /// Directly triggers Android's native Google Account Selection sheet!
+  Future<void> _signInWithNativeGooglePicker() async {
     HapticFeedback.lightImpact();
     setState(() => _connecting = true);
-    await Future.delayed(const Duration(milliseconds: 650));
-    if (!mounted) return;
-    setState(() => _connecting = false);
-    _showGmailPickerSheet();
+    try {
+      await GoogleSignIn.instance.initialize(
+        serverClientId: UserSessionController.googleServerClientId.isEmpty
+            ? null
+            : UserSessionController.googleServerClientId,
+      );
+      final account = await GoogleSignIn.instance.authenticate();
+      if (!mounted) return;
+      await SessionScope.of(context)
+          .loginWithGoogleAccount(account.email, account.displayName);
+    } on GoogleSignInException catch (e) {
+      if (!mounted) return;
+      setState(() => _connecting = false);
+      if (e.code == GoogleSignInExceptionCode.canceled) return;
+      // Fallback only if Google Cloud SHA-1 isn't linked yet during local APK testing
+      _showQuickTestFallback(
+        'Google Account Picker needs Firebase/Google Cloud SHA-1 linked for Play Store. For testing right now, continue with your Gmail:',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _connecting = false);
+      _showQuickTestFallback(
+        'Link Google Cloud SHA-1 to enable 1-tap Google Account Picker. For testing right now, choose a Gmail:',
+      );
+    }
   }
 
-  void _showGmailPickerSheet() {
+  void _showQuickTestFallback(String note) {
     final ctrl = TextEditingController();
-    String? errorText;
-
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                22,
-                20,
-                22,
-                MediaQuery.of(ctx).viewInsets.bottom + 24,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          18,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 22,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                GoogleGIcon(size: 22),
+                SizedBox(width: 8),
+                Text(
+                  'Choose Google Account',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              note,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: InputDecoration(
+                labelText: 'Gmail Address',
+                hintText: 'student@gmail.com',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      GoogleGIcon(size: 24),
-                      SizedBox(width: 10),
-                      Text(
-                        'Sign in with Google',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF3A1C33),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Enter your Gmail address to sync your study progress.\nNo mobile number needed!',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: ctrl,
-                    keyboardType: TextInputType.emailAddress,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: 'Google Gmail Address',
-                      hintText: 'yourname@gmail.com',
-                      errorText: errorText,
-                      prefixIcon: const Icon(
-                        Icons.email_outlined,
-                        color: Color(0xFFC2185B),
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFC2185B),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      onPressed: () async {
-                        final email = ctrl.text.trim().toLowerCase();
-                        if (!email.endsWith('@gmail.com') || email.length < 12) {
-                          setSheetState(() {
-                            errorText = 'Please enter a valid @gmail.com address';
-                          });
-                          return;
-                        }
-                        Navigator.pop(ctx);
-                        setState(() => _connecting = true);
-                        await Future.delayed(const Duration(milliseconds: 550));
-                        if (!mounted) return;
-                        await SessionScope.of(context).loginWithGmail(email);
-                      },
-                      child: const Text(
-                        'Continue with Gmail',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFC2185B),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+                onPressed: () async {
+                  final mail = ctrl.text.trim().isEmpty
+                      ? 'scholar@gmail.com'
+                      : ctrl.text.trim();
+                  Navigator.pop(ctx);
+                  await SessionScope.of(context)
+                      .loginWithGoogleAccount(mail, null);
+                },
+                child: const Text('Continue'),
               ),
-            );
-          },
-        );
-      },
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -609,7 +605,6 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
             child: Column(
               children: [
                 const Spacer(flex: 2),
-                // Gently Floating Brand Logo
                 RepaintBoundary(
                   child: AnimatedBuilder(
                     animation: _floatAnim,
@@ -628,7 +623,6 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
                     color: Color(0xFF7B1147),
-                    letterSpacing: 0.3,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -653,7 +647,7 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'Complete 10-Unit Video Lectures, Interactive HTML Notes,\n3D Flashcards, Timed Mocks & PYQs',
+                  'Complete 10-Unit Video Lectures, Interactive Notes,\nTimed Mock Tests & Previous Year Questions',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13.5,
@@ -662,12 +656,10 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
                   ),
                 ),
                 const Spacer(flex: 2),
-
-                // Google Gmail Login Button
                 if (_connecting)
-                  Column(
+                  const Column(
                     children: [
-                      const SizedBox(
+                      SizedBox(
                         width: 34,
                         height: 34,
                         child: CircularProgressIndicator(
@@ -675,11 +667,11 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
                           strokeWidth: 3,
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      SizedBox(height: 12),
                       Text(
-                        'Preparing your feminine study studio... 🌸',
+                        'Opening Google Account Picker... 🌸',
                         style: TextStyle(
-                          color: Colors.pink.shade800,
+                          color: Color(0xFF880E4F),
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -687,7 +679,7 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
                   )
                 else
                   BloomScaleTap(
-                    onTap: _onGoogleTap,
+                    onTap: _signInWithNativeGooglePicker,
                     child: Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(vertical: 15),
@@ -698,13 +690,6 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
                           color: const Color(0xFFF48FB1),
                           width: 1.6,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFC2185B).withAlpha(24),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
                       ),
                       child: const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -723,12 +708,6 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
                       ),
                     ),
                   ),
-
-                const SizedBox(height: 14),
-                Text(
-                  'Quick Gmail sign-in only • No mobile number required',
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
-                ),
                 const Spacer(),
               ],
             ),
@@ -740,7 +719,7 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
 }
 
 // ==========================================
-// SCREEN 2: INTERACTIVE AUTO-UPDATING BATCH SELECTION SCREEN
+// SCREEN 2: COURSE / BATCH SELECTION (ONLY ACTIVE SESSION CLICKABLE!)
 // ==========================================
 
 class BatchSelectionScreen extends StatefulWidget {
@@ -754,7 +733,6 @@ class _BatchSelectionScreenState extends State<BatchSelectionScreen>
     with SingleTickerProviderStateMixin {
   late final List<BatchOption> _batches;
   late final AnimationController _shimmerCtrl;
-  int _selectedIdx = 0;
   bool _celebrate = false;
 
   @override
@@ -773,18 +751,19 @@ class _BatchSelectionScreenState extends State<BatchSelectionScreen>
     super.dispose();
   }
 
-  Future<void> _confirmBatch() async {
+  Future<void> _selectActiveBatch(BatchOption batch) async {
+    if (!batch.isActive) return;
     HapticFeedback.mediumImpact();
     setState(() => _celebrate = true);
-    final chosen = _batches[_selectedIdx];
-    await Future.delayed(const Duration(milliseconds: 500));
+    await Future.delayed(const Duration(milliseconds: 450));
     if (!mounted) return;
-    await SessionScope.of(context).selectBatch(chosen, AppScope.of(context));
+    await SessionScope.of(context).selectBatch(batch);
   }
 
   @override
   Widget build(BuildContext context) {
     final session = SessionScope.of(context);
+    final hi = session.isHindi;
     final reduceAnim = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
@@ -793,14 +772,13 @@ class _BatchSelectionScreenState extends State<BatchSelectionScreen>
           FeminineAmbientBackground(
             child: SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     const AppBrandLogo(size: 74),
                     const SizedBox(height: 14),
                     Text(
-                      'Welcome, ${session.displayName}! 🌸',
+                      AppStrings.t('choose_batch', hi),
                       style: const TextStyle(
                         fontSize: 21,
                         fontWeight: FontWeight.bold,
@@ -809,168 +787,166 @@ class _BatchSelectionScreenState extends State<BatchSelectionScreen>
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Which UGC NET Home Science batch are you preparing for?',
+                      AppStrings.t('choose_batch_sub', hi),
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: 13,
                         color: Colors.grey.shade700,
                       ),
                     ),
-                    const SizedBox(height: 22),
-
-                    // Two Interactive Animated Session Batch Buttons
+                    const SizedBox(height: 24),
                     Expanded(
                       child: ListView.separated(
                         itemCount: _batches.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 16),
                         itemBuilder: (_, idx) {
                           final b = _batches[idx];
-                          final isSelected = _selectedIdx == idx;
+                          final active = b.isActive;
+
                           return PetalEntrance(
                             index: idx,
-                            child: BloomScaleTap(
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                setState(() => _selectedIdx = idx);
-                              },
-                              child: RepaintBoundary(
-                                child: AnimatedBuilder(
-                                  animation: _shimmerCtrl,
-                                  builder: (_, child) {
-                                    final angle = reduceAnim
-                                        ? 0.4
-                                        : _shimmerCtrl.value * math.pi * 2;
-                                    return AnimatedContainer(
-                                      duration: const Duration(milliseconds: 240),
-                                      padding: EdgeInsets.all(isSelected ? 3.2 : 1.5),
+                            child: Opacity(
+                              opacity: active ? 1.0 : 0.55,
+                              child: BloomScaleTap(
+                                onTap: active
+                                    ? () => _selectActiveBatch(b)
+                                    : null,
+                                child: RepaintBoundary(
+                                  child: AnimatedBuilder(
+                                    animation: _shimmerCtrl,
+                                    builder: (_, child) {
+                                      final angle = reduceAnim
+                                          ? 0.4
+                                          : _shimmerCtrl.value * math.pi * 2;
+                                      return Container(
+                                        padding: EdgeInsets.all(active ? 3.2 : 1.5),
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(24),
+                                          gradient: active
+                                              ? SweepGradient(
+                                                  transform:
+                                                      GradientRotation(angle),
+                                                  colors: [
+                                                    b.primaryColor,
+                                                    const Color(0xFFFFD54F),
+                                                    const Color(0xFFCE93D8),
+                                                    b.primaryColor,
+                                                  ],
+                                                )
+                                              : LinearGradient(
+                                                  colors: [
+                                                    Colors.grey.shade400,
+                                                    Colors.grey.shade300,
+                                                  ],
+                                                ),
+                                        ),
+                                        child: child,
+                                      );
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.all(20),
                                       decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(24),
-                                        gradient: isSelected
-                                            ? SweepGradient(
-                                                transform: GradientRotation(angle),
+                                        borderRadius: BorderRadius.circular(21),
+                                        gradient: active
+                                            ? LinearGradient(
                                                 colors: [
                                                   b.primaryColor,
-                                                  const Color(0xFFFFD54F),
-                                                  const Color(0xFFCE93D8),
-                                                  b.primaryColor,
+                                                  b.secondaryColor,
                                                 ],
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
                                               )
                                             : LinearGradient(
                                                 colors: [
-                                                  const Color(0xFFF3D1E0),
-                                                  const Color(0xFFE1BEE7),
+                                                  Colors.grey.shade300,
+                                                  Colors.grey.shade200,
                                                 ],
                                               ),
                                       ),
-                                      child: child,
-                                    );
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.all(18),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(21),
-                                      gradient: isSelected
-                                          ? LinearGradient(
-                                              colors: [
-                                                b.primaryColor,
-                                                b.secondaryColor,
-                                              ],
-                                              begin: Alignment.topLeft,
-                                              end: Alignment.bottomRight,
-                                            )
-                                          : const LinearGradient(
-                                              colors: [
-                                                Colors.white,
-                                                Color(0xFFFFF7FA),
-                                              ],
-                                            ),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 4,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: isSelected
-                                                    ? Colors.white24
-                                                    : b.primaryColor.withAlpha(24),
-                                                borderRadius:
-                                                    BorderRadius.circular(20),
-                                              ),
-                                              child: Text(
-                                                b.badgeText,
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: isSelected
-                                                      ? Colors.amberAccent
-                                                      : b.primaryColor,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 4,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: active
+                                                      ? Colors.white24
+                                                      : Colors.black12,
+                                                  borderRadius:
+                                                      BorderRadius.circular(20),
+                                                ),
+                                                child: Text(
+                                                  active
+                                                      ? (hi
+                                                          ? '🌸 सक्रिय शिक्षण बैच'
+                                                          : '🌸 ACTIVE TEACHING BATCH')
+                                                      : (hi
+                                                          ? '🔒 अभी बंद है'
+                                                          : '🔒 CURRENTLY INACTIVE'),
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: active
+                                                        ? Colors.amberAccent
+                                                        : Colors.grey.shade700,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                            Icon(
-                                              isSelected
-                                                  ? Icons.check_circle_rounded
-                                                  : Icons.radio_button_unchecked,
-                                              color: isSelected
-                                                  ? Colors.amberAccent
-                                                  : Colors.grey.shade400,
-                                              size: 24,
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Text(
-                                          b.title,
-                                          style: TextStyle(
-                                            fontSize: 21,
-                                            fontWeight: FontWeight.bold,
-                                            color: isSelected
-                                                ? Colors.white
-                                                : const Color(0xFF3A1C33),
+                                              Icon(
+                                                active
+                                                    ? Icons.arrow_circle_right_rounded
+                                                    : Icons.lock_rounded,
+                                                color: active
+                                                    ? Colors.amberAccent
+                                                    : Colors.grey.shade600,
+                                                size: 26,
+                                              ),
+                                            ],
                                           ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          b.teachingWindow,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: isSelected
-                                                ? Colors.white70
-                                                : Colors.grey.shade700,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Row(
-                                          children: [
-                                            Icon(
-                                              Icons.calendar_month_rounded,
-                                              size: 16,
-                                              color: isSelected
-                                                  ? Colors.amberAccent
-                                                  : b.primaryColor,
+                                          const SizedBox(height: 14),
+                                          Text(
+                                            hi ? b.titleHi : b.titleEn,
+                                            style: TextStyle(
+                                              fontSize: 22,
+                                              fontWeight: FontWeight.bold,
+                                              color: active
+                                                  ? Colors.white
+                                                  : Colors.grey.shade700,
                                             ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              '${b.daysLeft} Days to Exam • Complete 10 Units',
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            hi ? b.periodHi : b.periodEn,
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              color: active
+                                                  ? Colors.white70
+                                                  : Colors.grey.shade600,
+                                            ),
+                                          ),
+                                          if (active) ...[
+                                            const SizedBox(height: 12),
+                                            const Text(
+                                              'Tap to Enter This Batch ✨',
                                               style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                                color: isSelected
-                                                    ? Colors.white
-                                                    : b.primaryColor,
+                                                color: Colors.amberAccent,
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.bold,
                                               ),
                                             ),
                                           ],
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -978,32 +954,6 @@ class _BatchSelectionScreenState extends State<BatchSelectionScreen>
                             ),
                           );
                         },
-                      ),
-                    ),
-
-                    // Confirm & Enter Studio Button
-                    SizedBox(
-                      width: double.infinity,
-                      child: BloomScaleTap(
-                        onTap: _confirmBatch,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFFC2185B), Color(0xFF7E57C2)],
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: Text(
-                            'Start ${_batches[_selectedIdx].title} ✨',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
                       ),
                     ),
                   ],
@@ -1026,8 +976,263 @@ class _BatchSelectionScreenState extends State<BatchSelectionScreen>
 }
 
 // ==========================================
-// NTA EXAM BLUEPRINT & GOOGLE PLAY DISCLAIMER SCREEN
+// SCREEN 3: LANGUAGE SELECTION PAGE (ENGLISH / HINDI)
 // ==========================================
+
+class LanguageSelectionScreen extends StatelessWidget {
+  const LanguageSelectionScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final session = SessionScope.of(context);
+
+    return Scaffold(
+      body: FeminineAmbientBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const AppBrandLogo(size: 82),
+                const SizedBox(height: 18),
+                const Text(
+                  'Select Your Preferred Language\nअपनी पसंदीदा भाषा चुनें',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF7B1147),
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'You can switch language anytime inside Settings, Notes, PYQs & Mock Tests.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                ),
+                const SizedBox(height: 28),
+                _LanguageChoiceCard(
+                  title: 'English',
+                  subtitle: 'Full app interface & study material in English',
+                  badge: 'EN',
+                  color: const Color(0xFFC2185B),
+                  onTap: () => session.setLanguage(false),
+                ),
+                const SizedBox(height: 16),
+                _LanguageChoiceCard(
+                  title: 'हिंदी (Hindi)',
+                  subtitle: 'पूरा ऐप और अध्ययन सामग्री हिंदी में देखें',
+                  badge: 'हिं',
+                  color: const Color(0xFF7E57C2),
+                  onTap: () => session.setLanguage(true),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LanguageChoiceCard extends StatelessWidget {
+  final String title, subtitle, badge;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _LanguageChoiceCard({
+    required this.title,
+    required this.subtitle,
+    required this.badge,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return BloomScaleTap(
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color, width: 1.6),
+        ),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: color,
+              child: Text(
+                badge,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF3A1C33),
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.arrow_forward_ios_rounded, color: color, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// SETTINGS SCREEN (CHANGE LANGUAGE ANYTIME + SIGN OUT)
+// ==========================================
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final session = SessionScope.of(context);
+    final hi = session.isHindi;
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF9C1B56),
+        foregroundColor: Colors.white,
+        title: Text(AppStrings.t('settings', hi)),
+      ),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AppStrings.t('app_language', hi),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: Color(0xFF880E4F),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Center(child: Text('English')),
+                            selected: !hi,
+                            selectedColor: const Color(0xFFFCE4EC),
+                            onSelected: (_) => session.setLanguage(false),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Center(child: Text('हिंदी (Hindi)')),
+                            selected: hi,
+                            selectedColor: const Color(0xFFFCE4EC),
+                            onSelected: (_) => session.setLanguage(true),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(
+                      Icons.notifications_active_rounded,
+                      color: Color(0xFFC2185B),
+                    ),
+                    title: Text(
+                      hi
+                          ? 'प्रेरणादायक नोटिफिकेशन (हर 4 घंटे)'
+                          : 'Motivational Quotes (Every 4 Hours)',
+                    ),
+                    subtitle: Text(
+                      hi ? 'सुबह 6:00 से रात 12:00 बजे तक' : '6:00 AM to 12:00 Midnight',
+                    ),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        await MotivationNotificationService.scheduleDailyQuotes(
+                          isHindi: hi,
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                hi
+                                    ? 'नोटिफिकेशन सक्रिय किए गए ✨'
+                                    : 'Motivational notifications refreshed ✨',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      child: Text(hi ? 'सक्रिय' : 'Enable'),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.fact_check_rounded),
+                    title: Text(AppStrings.t('blueprint', hi)),
+                    onTap: () => Navigator.push(
+                      context,
+                      FloralPageRoute(page: const ExamBlueprintScreen()),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading:
+                        const Icon(Icons.logout_rounded, color: Colors.redAccent),
+                    title: Text(AppStrings.t('sign_out', hi)),
+                    subtitle: Text(session.userGmail ?? ''),
+                    onTap: () {
+                      Navigator.pop(context);
+                      session.logout();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class ExamBlueprintScreen extends StatelessWidget {
   const ExamBlueprintScreen({super.key});
