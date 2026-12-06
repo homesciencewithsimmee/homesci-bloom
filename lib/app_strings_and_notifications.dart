@@ -6,7 +6,7 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 // ==========================================
-// FULL APP BILINGUAL ENGINE (ENGLISH & HINDI)
+// FULL APP BILINGUAL ENGINE (ENGLISH & HINDI — 13 UNITS)
 // ==========================================
 
 class AppStrings {
@@ -21,10 +21,10 @@ class AppStrings {
     'cutoff': 'Cut-Off',
     'practice': 'Practice',
     'my_space': 'My Space',
-    'explore_units': 'Explore Units (I – X)',
+    'explore_units': 'Explore Units (01 – 13)',
     'study_studio': 'Your Study Studio',
     'syllabus': 'Syllabus',
-    'syllabus_sub': 'All 10 Units & Topics',
+    'syllabus_sub': 'All 13 Units & 59 Topics',
     'focus': 'Focus',
     'focus_sub': '25-Min Study Timer',
     'special_series': 'Special Test Series',
@@ -33,12 +33,13 @@ class AppStrings {
     'mistakes': 'Mistake Notebook',
     'daily_sprint': 'Daily 5-Question Sprint',
     'daily_done': 'Daily Sprint Completed ✨',
-    'daily_sub': 'Fresh mixed MCQs across all 10 units',
+    'daily_sub': 'Fresh mixed MCQs across all 13 units',
     'continue_study': 'CONTINUE STUDYING',
     'choose_batch': 'Choose Your UGC NET Batch',
     'choose_batch_sub': 'Only the currently active teaching batch is open.',
     'choose_lang': 'Choose Your Language',
-    'choose_lang_sub': 'You can switch between English and Hindi anytime in Settings.',
+    'choose_lang_sub':
+        'You can switch between English and Hindi anytime in Settings.',
     'continue_google': 'Continue with Google',
     'notes': 'Notes',
     'pyqs': 'PYQs',
@@ -64,10 +65,10 @@ class AppStrings {
     'cutoff': 'कट-ऑफ',
     'practice': 'अभ्यास',
     'my_space': 'मेरा स्पेस',
-    'explore_units': 'यूनिट्स एक्सप्लोर करें (I – X)',
+    'explore_units': 'यूनिट्स एक्सप्लोर करें (01 – 13)',
     'study_studio': 'आपका स्टडी स्टूडियो',
     'syllabus': 'पाठ्यक्रम',
-    'syllabus_sub': 'सभी 10 यूनिट्स और टॉपिक्स',
+    'syllabus_sub': 'सभी 13 यूनिट्स और 59 टॉपिक्स',
     'focus': 'फोकस',
     'focus_sub': '25 मिनट स्टडी टाइमर',
     'special_series': 'स्पेशल टेस्ट सीरीज़',
@@ -76,7 +77,7 @@ class AppStrings {
     'mistakes': 'गलतियों की नोटबुक',
     'daily_sprint': 'दैनिक 5-प्रश्न स्प्रिंट',
     'daily_done': 'आज का स्प्रिंट पूरा हुआ ✨',
-    'daily_sub': 'सभी 10 यूनिट्स से मिश्रित प्रश्न',
+    'daily_sub': 'सभी 13 यूनिट्स से मिश्रित प्रश्न',
     'continue_study': 'पढ़ाई जारी रखें',
     'choose_batch': 'अपना UGC NET बैच चुनें',
     'choose_batch_sub': 'केवल वर्तमान में सक्रिय शिक्षण बैच ही खुला है।',
@@ -100,19 +101,6 @@ class AppStrings {
     'blueprint': 'NTA परीक्षा पैटर्न और अस्वीकरण',
     'grand_mock': 'पूर्ण पेपर 2 ग्रैंड मॉक',
   };
-
-  static const List<String> unitTitlesHi = [
-    'खाद्य विज्ञान और खाद्य सेवा प्रबंधन',
-    'पोषण और आहार विज्ञान (Nutrition)',
-    'वस्त्र विज्ञान (Textiles)',
-    'परिधान डिजाइनिंग (Apparel Designing)',
-    'संसाधन प्रबंधन और उपभोक्ता मुद्दे',
-    'आवास और आंतरिक सज्जा (Interior Design)',
-    'बाल / मानव विकास (Human Development)',
-    'पारिवारिक अध्ययन (Family Studies)',
-    'विकास के लिए संचार (Communication)',
-    'विस्तार प्रबंधन और सामुदायिक विकास',
-  ];
 }
 
 // ==========================================
@@ -126,7 +114,7 @@ class MotivationNotificationService {
 
   static const List<String> _quotesEn = [
     'Good morning Scholar! 🌅 30 focused minutes right now brings your JRF dream closer!',
-    'Stay consistent! 🌸 Revise 1 Home Science subtopic and 5 PYQs before noon.',
+    'Stay consistent! 🌸 Revise 1 Home Science topic and 5 PYQs before noon.',
     'Mid-day boost! ✨ Every top JRF ranker revised their weak units daily.',
     'Evening study check! 📚 Open your Notes & test yourself with a quick Mock.',
     'Night revision magic! 🌙 Review your Mistake Notebook for 10 minutes before sleep.',
@@ -163,7 +151,6 @@ class MotivationNotificationService {
       await init();
       await _plugin.cancelAll();
 
-      // 6:00 AM, 10:00 AM, 2:00 PM, 6:00 PM, 10:00 PM, 11:59 PM (Midnight)
       const slots = [
         (6, 0),
         (10, 0),
@@ -182,7 +169,8 @@ class MotivationNotificationService {
         android: AndroidNotificationDetails(
           'simmee_daily_motivation',
           'Daily Study Motivation',
-          channelDescription: 'Motivational study quotes every 4 hours (6 AM - 12 AM)',
+          channelDescription:
+              'Motivational study quotes every 4 hours (6 AM - 12 AM)',
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
         ),
@@ -214,9 +202,7 @@ class MotivationNotificationService {
           matchDateTimeComponents: DateTimeComponents.time,
         );
       }
-    } catch (_) {
-      // Safe fallback if notification permission was denied
-    }
+    } catch (_) {}
   }
 }
 
@@ -405,7 +391,7 @@ class _CutoffScreenState extends State<CutoffScreen> {
                 Text(
                   hi
                       ? 'नोट: सभी अंक कुल 300 (पेपर I + पेपर II) में से हैं। आधिकारिक जानकारी हेतु ugcnet.nta.nic.in देखें।'
-                      : 'Note: Marks shown are combined Paper I + Paper II (out of 300). Source: Official NTA releases (ugcnet.nta.nic.in).',
+                      : 'Note: Marks shown are combined Paper I + Paper II (out of 300). Official site: ugcnet.nta.nic.in',
                   style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
                 ),
               ],
@@ -444,7 +430,7 @@ class _CutoffScreenState extends State<CutoffScreen> {
 }
 
 // ==========================================
-// 10 DIFFERENT UNIT-CLICK INTERACTIVE ANIMATIONS (60 FPS)
+// 13 DIFFERENT UNIT-CLICK INTERACTIVE ANIMATIONS (60 FPS)
 // ==========================================
 
 class UnitThemeBurstOverlay extends StatefulWidget {
@@ -467,16 +453,19 @@ class _UnitThemeBurstOverlayState extends State<UnitThemeBurstOverlay>
   bool _done = false;
 
   static const List<List<String>> _unitEmojis = [
-    ['🍲', '🥗', '✨', '🍓'], // Unit 1: Food Science
-    ['🥑', '💚', '🌸', '✨'], // Unit 2: Nutrition
-    ['🧵', '🧶', '🎀', '✨'], // Unit 3: Textiles
-    ['👗', '✂️', '🎀', '🌸'], // Unit 4: Apparel
-    ['💎', '⏰', '✨', '🌸'], // Unit 5: Resource Mgmt
-    ['🏡', '🛋️', '🎨', '✨'], // Unit 6: Housing & Interior
-    ['🧸', '🌟', '🦋', '💖'], // Unit 7: Human Dev
-    ['💖', '👨‍👩‍👧', '🌸', '✨'], // Unit 8: Family Studies
-    ['📢', '💌', '📡', '✨'], // Unit 9: Communication
-    ['🌱', '🤝', '🌸', '🏆'], // Unit 10: Extension
+    ['🍲', '🥗', '🍓', '✨'], // Unit 01: Food Science
+    ['🧬', '🥑', '💚', '✨'], // Unit 02: Nutrition Science
+    ['🍎', '⚖️', '🌸', '✨'], // Unit 03: Food & Nutrition
+    ['🏨', '🎓', '🏛️', '✨'], // Unit 04: Institutional Mgmt
+    ['👗', '✂️', '🎀', '🌸'], // Unit 05: Clothing
+    ['🧵', '🧶', '🪡', '✨'], // Unit 06: Textiles
+    ['🎨', '🧣', '🌺', '✨'], // Unit 07: Clothing & Textiles
+    ['🏡', '💎', '🛋️', '🌸'], // Unit 08: Family Resource Mgmt
+    ['🧸', '🦋', '💖', '🌟'], // Unit 09: Human Development
+    ['📚', '🌱', '🎓', '✨'], // Unit 10: Non-formal Education
+    ['📢', '📡', '💌', '✨'], // Unit 11: Dev & Edu Communication
+    ['🤝', '💡', '🌸', '🏆'], // Unit 12: Home Sci Extension
+    ['🔬', '📊', '📝', '✨'], // Unit 13: Methods of Research
   ];
 
   @override
@@ -501,7 +490,7 @@ class _UnitThemeBurstOverlayState extends State<UnitThemeBurstOverlay>
     if (_done || MediaQuery.disableAnimationsOf(context)) {
       return const SizedBox.shrink();
     }
-    final emojis = _unitEmojis[(widget.unitNumber - 1).clamp(0, 9)];
+    final emojis = _unitEmojis[(widget.unitNumber - 1).clamp(0, 12)];
     final size = MediaQuery.of(context).size;
 
     return IgnorePointer(
@@ -563,7 +552,7 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
 
   static const _buddies = ['🦄', '🦋', '🌸', '✨', '🎀', '🧸', '🐝', '💫'];
   String _currentEmoji = '🦄';
-  int _direction = 0; // 0: L->R, 1: R->L, 2: Diagonal up, 3: Vertical float
+  int _direction = 0;
   double _laneFactor = 0.4;
   bool _showing = false;
 
@@ -593,7 +582,6 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
 
   void _startTimers() {
     _stopTimers();
-    // Show one cute welcome animation after 8 seconds so student sees it quickly, then every 3 minutes!
     _initialPreviewTimer = Timer(const Duration(seconds: 8), _launchBuddy);
     _intervalTimer = Timer.periodic(
       const Duration(minutes: 3),
@@ -641,19 +629,15 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
             final bob = math.sin(t * math.pi * 6) * 10;
 
             if (_direction == 0) {
-              // Horizontal Left -> Right
               x = -40 + t * (size.width + 80);
               y = size.height * _laneFactor + bob;
             } else if (_direction == 1) {
-              // Horizontal Right -> Left
               x = size.width + 40 - t * (size.width + 80);
               y = size.height * _laneFactor + bob;
             } else if (_direction == 2) {
-              // Diagonal across screen
               x = -40 + t * (size.width + 80);
               y = size.height * 0.8 - t * (size.height * 0.65) + bob;
             } else {
-              // Vertical Bottom -> Top
               x = size.width * _laneFactor + bob;
               y = size.height + 40 - t * (size.height + 80);
             }
