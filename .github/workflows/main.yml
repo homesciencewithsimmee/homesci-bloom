@@ -1,9 +1,12 @@
-name: Build HomeSci Bloom APK
+name: Build Home Science with Simmee APK
 
 on:
   workflow_dispatch:
   push:
     branches: [ main ]
+
+permissions:
+  contents: write
 
 jobs:
   build-android:
@@ -20,92 +23,37 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Auto-Collect Files & Repair Truncated End of main.dart
+      - name: Auto-Collect Newest Code & Logo
         run: |
           mkdir -p /tmp/my_code/lib
-          find . -maxdepth 10 -type f -name "*.dart" -exec cp {} /tmp/my_code/lib/ \;
-          find . -maxdepth 10 -type f -name "pubspec.yaml" -exec cp {} /tmp/my_code/pubspec.yaml \;
+          # Copies deepest old files first, newest root files last so newest always wins!
+          find . -maxdepth 10 -type f -name "*.dart" -printf '%d %p\n' | sort -rn | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
+          find . -maxdepth 10 -type f -name "pubspec.yaml" -printf '%d %p\n' | sort -rn | while read -r _ path; do cp "$path" /tmp/my_code/pubspec.yaml; done
+          LOGO_FILE=$(find . -maxdepth 3 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) ! -path "./.git/*" | head -n 1)
+          [ -n "$LOGO_FILE" ] && cp "$LOGO_FILE" /tmp/my_code/raw_logo
           rm -rf lib Lib
           flutter create . --project-name homesci_bloom_net --org com.homescibloom --platforms=android
           rm -rf lib
           cp -r /tmp/my_code/lib ./
           cp /tmp/my_code/pubspec.yaml ./
-          sed -i '/class ExamBlueprintScreen/,$d' lib/main.dart
-          cat << 'EOF' >> lib/main.dart
-          class ExamBlueprintScreen extends StatelessWidget {
-            const ExamBlueprintScreen({super.key});
+          ls -la lib/
 
-            @override
-            Widget build(BuildContext context) {
-              return Scaffold(
-                appBar: AppBar(
-                  backgroundColor: const Color(0xFF9C1B56),
-                  foregroundColor: Colors.white,
-                  title: const Text('NTA Blueprint & Disclaimer'),
-                ),
-                body: SafeArea(
-                  top: false,
-                  child: ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      const Card(
-                        child: ListTile(
-                          title: Text(
-                            'UGC NET Home Science — Code 12',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: Padding(
-                            padding: EdgeInsets.only(top: 8),
-                            child: Text(
-                              '• Paper I: 50 MCQs (100 Marks)\n'
-                              '• Paper II (Home Science): 100 MCQs (200 Marks)\n'
-                              '• Duration: 180 Minutes (No break)\n'
-                              '• Marking: +2 per correct answer, ZERO negative marking.',
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Card(
-                        color: const Color(0xFFFFF8E1),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(color: Colors.amber.shade300),
-                        ),
-                        child: const Padding(
-                          padding: EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Important Disclaimer (Google Play Policy)',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13.5,
-                                  color: Color(0xFF5D4037),
-                                ),
-                              ),
-                              SizedBox(height: 6),
-                              Text(
-                                'HomeSci Bloom is an independent educational app created for Home Science students. It is NOT an official app of, nor affiliated with, UGC, NTA, or any Government of India entity.\n\nFor official notifications & syllabus, visit: https://ugcnet.nta.nic.in',
-                                style: TextStyle(fontSize: 12.5, height: 1.45),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-          }
-          EOF
-
-      - name: Configure App Name, Permissions & Disable Buggy Lint
+      - name: Apply Custom Logo, App Name & Android 11-17 Settings
         run: |
+          if [ -f "/tmp/my_code/raw_logo" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+            mkdir -p assets
+            convert /tmp/my_code/raw_logo -resize 512x512 assets/app_logo.png
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            convert /tmp/my_code/raw_logo -resize 48x48! android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+            convert /tmp/my_code/raw_logo -resize 72x72! android/app/src/main/res/mipmap-hdpi/ic_launcher.png
+            convert /tmp/my_code/raw_logo -resize 96x96! android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+            convert /tmp/my_code/raw_logo -resize 144x144! android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+            convert /tmp/my_code/raw_logo -resize 192x192! android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+            grep -q "assets/app_logo.png" pubspec.yaml || printf '\n  assets:\n    - assets/app_logo.png\n' >> pubspec.yaml
+          fi
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's|android:label="[^"]*"|android:label="HomeSci Bloom"|' "$MANIFEST"
+          sed -i 's|android:label="[^"]*"|android:label="Home Science with Simmee"|' "$MANIFEST"
           grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="com.android.vending.BILLING"/>\n    <application|' "$MANIFEST"
           grep -q "enableOnBackInvokedCallback" "$MANIFEST" || sed -i 's|<application|<application android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true"|' "$MANIFEST"
           if [ -f "android/app/build.gradle.kts" ]; then
@@ -114,13 +62,15 @@ jobs:
             printf '\nandroid {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n' >> android/app/build.gradle
           fi
 
-      - name: Install Packages & Build Release APK
+      - name: Build Release APK
         run: |
           flutter pub get
           flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk
 
-      - name: Upload Downloadable APK
-        uses: actions/upload-artifact@v4
+      - name: Publish Direct Downloadable APK (No ZIP!)
+        uses: softprops/action-gh-release@v2
         with:
-          name: HomeSci-Bloom-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          tag_name: v2.0.${{ github.run_number }}
+          name: Home Science with Simmee v2.0.${{ github.run_number }}
+          files: Home-Science-with-Simmee.apk
