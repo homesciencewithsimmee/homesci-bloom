@@ -20,7 +20,7 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Auto-Collect All Our Files & Generate Android Folder
+      - name: Auto-Collect Files & Repair Truncated End of main.dart
         run: |
           mkdir -p /tmp/my_code/lib
           find . -maxdepth 10 -type f -name "*.dart" -exec cp {} /tmp/my_code/lib/ \;
@@ -30,7 +30,77 @@ jobs:
           rm -rf lib
           cp -r /tmp/my_code/lib ./
           cp /tmp/my_code/pubspec.yaml ./
-          ls -la lib/
+          sed -i '/class ExamBlueprintScreen/,$d' lib/main.dart
+          cat << 'EOF' >> lib/main.dart
+          class ExamBlueprintScreen extends StatelessWidget {
+            const ExamBlueprintScreen({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(
+                  backgroundColor: const Color(0xFF9C1B56),
+                  foregroundColor: Colors.white,
+                  title: const Text('NTA Blueprint & Disclaimer'),
+                ),
+                body: SafeArea(
+                  top: false,
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      const Card(
+                        child: ListTile(
+                          title: Text(
+                            'UGC NET Home Science — Code 12',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Padding(
+                            padding: EdgeInsets.only(top: 8),
+                            child: Text(
+                              '• Paper I: 50 MCQs (100 Marks)\n'
+                              '• Paper II (Home Science): 100 MCQs (200 Marks)\n'
+                              '• Duration: 180 Minutes (No break)\n'
+                              '• Marking: +2 per correct answer, ZERO negative marking.',
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Card(
+                        color: const Color(0xFFFFF8E1),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(color: Colors.amber.shade300),
+                        ),
+                        child: const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Important Disclaimer (Google Play Policy)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13.5,
+                                  color: Color(0xFF5D4037),
+                                ),
+                              ),
+                              SizedBox(height: 6),
+                              Text(
+                                'HomeSci Bloom is an independent educational app created for Home Science students. It is NOT an official app of, nor affiliated with, UGC, NTA, or any Government of India entity.\n\nFor official notifications & syllabus, visit: https://ugcnet.nta.nic.in',
+                                style: TextStyle(fontSize: 12.5, height: 1.45),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+          }
+          EOF
 
       - name: Configure App Name, Permissions & Android 11-17 Smoothness
         run: |
