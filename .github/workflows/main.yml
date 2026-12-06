@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -23,12 +25,12 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Auto-Collect Newest Code & Logo
+      - name: Auto-Collect Most Recent Files & Logo
         run: |
           mkdir -p /tmp/my_code/lib
-          # Copies deepest old files first, newest root files last so newest always wins!
-          find . -maxdepth 10 -type f -name "*.dart" -printf '%d %p\n' | sort -rn | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
-          find . -maxdepth 10 -type f -name "pubspec.yaml" -printf '%d %p\n' | sort -rn | while read -r _ path; do cp "$path" /tmp/my_code/pubspec.yaml; done
+          # Always picks the most recently edited version of every .dart file!
+          find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
+          find . -maxdepth 10 -type f -name "pubspec.yaml" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/pubspec.yaml; done
           LOGO_FILE=$(find . -maxdepth 3 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) ! -path "./.git/*" | head -n 1)
           [ -n "$LOGO_FILE" ] && cp "$LOGO_FILE" /tmp/my_code/raw_logo
           rm -rf lib Lib
@@ -38,7 +40,7 @@ jobs:
           cp /tmp/my_code/pubspec.yaml ./
           ls -la lib/
 
-      - name: Apply Custom Logo, App Name & Android 11-17 Settings
+      - name: Apply Logo, UPI Queries, Notifications & Desugaring
         run: |
           if [ -f "/tmp/my_code/raw_logo" ]; then
             sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
@@ -52,14 +54,16 @@ jobs:
             convert /tmp/my_code/raw_logo -resize 192x192! android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
             grep -q "assets/app_logo.png" pubspec.yaml || printf '\n  assets:\n    - assets/app_logo.png\n' >> pubspec.yaml
           fi
+
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's|android:label="[^"]*"|android:label="Home Science with Simmee"|' "$MANIFEST"
-          grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="com.android.vending.BILLING"/>\n    <application|' "$MANIFEST"
+          grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="upi" />\n        </intent>\n    </queries>\n    <application|' "$MANIFEST"
           grep -q "enableOnBackInvokedCallback" "$MANIFEST" || sed -i 's|<application|<application android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true"|' "$MANIFEST"
+
           if [ -f "android/app/build.gradle.kts" ]; then
-            printf '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n' >> android/app/build.gradle.kts
+            printf '\nandroid {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> android/app/build.gradle.kts
           elif [ -f "android/app/build.gradle" ]; then
-            printf '\nandroid {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n' >> android/app/build.gradle
+            printf '\nandroid {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> android/app/build.gradle
           fi
 
       - name: Build Release APK
@@ -68,9 +72,9 @@ jobs:
           flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk
 
-      - name: Publish Direct Downloadable APK (No ZIP!)
+      - name: Publish Direct Downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.${{ github.run_number }}
-          name: Home Science with Simmee v2.0.${{ github.run_number }}
+          tag_name: v3.0.${{ github.run_number }}
+          name: Home Science with Simmee v3.0.${{ github.run_number }}
           files: Home-Science-with-Simmee.apk
