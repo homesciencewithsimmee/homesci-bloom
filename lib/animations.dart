@@ -1,10 +1,197 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 // ==========================================
-// 1. SILKY FEMININE BLOOM PAGE TRANSITION (60 FPS)
+// 1. FEMININE SILK-BLOOM APP OPENING SPLASH ANIMATION
+// ==========================================
+
+class FeminineSplashScreen extends StatefulWidget {
+  final Widget child;
+  const FeminineSplashScreen({super.key, required this.child});
+
+  @override
+  State<FeminineSplashScreen> createState() => _FeminineSplashScreenState();
+}
+
+class _FeminineSplashScreenState extends State<FeminineSplashScreen>
+    with TickerProviderStateMixin {
+  late final AnimationController _entryCtrl;
+  late final AnimationController _haloCtrl;
+  late final Animation<double> _logoScale;
+  late final Animation<double> _logoFade;
+  late final Animation<Offset> _textSlide;
+  bool _showApp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _entryCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1150),
+    )..forward();
+
+    _haloCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 4),
+    )..repeat();
+
+    final silk = CurvedAnimation(
+      parent: _entryCtrl,
+      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+    );
+    _logoScale = Tween<double>(begin: 0.68, end: 1.0).animate(silk);
+    _logoFade = Tween<double>(begin: 0.0, end: 1.0).animate(silk);
+    _textSlide = Tween<Offset>(
+      begin: const Offset(0, 0.25),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(
+        parent: _entryCtrl,
+        curve: const Interval(0.25, 1.0, curve: Curves.easeOutCubic),
+      ),
+    );
+
+    Future.delayed(const Duration(milliseconds: 2100), () {
+      if (mounted) setState(() => _showApp = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _entryCtrl.dispose();
+    _haloCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 480),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: _showApp
+          ? KeyedSubtree(key: const ValueKey('app'), child: widget.child)
+          : Scaffold(
+              key: const ValueKey('splash'),
+              body: Container(
+                width: double.infinity,
+                height: double.infinity,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xFFFFEEF5),
+                      Color(0xFFF6EBFA),
+                      Color(0xFFFFF7FA),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Blooming Logo with Rotating Rose-Gold Silk Halo
+                    FadeTransition(
+                      opacity: _logoFade,
+                      child: ScaleTransition(
+                        scale: _logoScale,
+                        child: RepaintBoundary(
+                          child: AnimatedBuilder(
+                            animation: _haloCtrl,
+                            builder: (_, child) => Container(
+                              width: 142,
+                              height: 142,
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: SweepGradient(
+                                  transform: GradientRotation(
+                                    _haloCtrl.value * math.pi * 2,
+                                  ),
+                                  colors: const [
+                                    Color(0xFFF48FB1),
+                                    Color(0xFFFFD54F),
+                                    Color(0xFFCE93D8),
+                                    Color(0xFFEC407A),
+                                    Color(0xFFF8BBD0),
+                                    Color(0xFFF48FB1),
+                                  ],
+                                ),
+                              ),
+                              child: child,
+                            ),
+                            child: ClipOval(
+                              child: Container(
+                                color: const Color(0xFFFFF7FA),
+                                child: Image.asset(
+                                  'assets/app_logo.png',
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.local_florist_rounded,
+                                    size: 70,
+                                    color: Color(0xFFC2185B),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    FadeTransition(
+                      opacity: _logoFade,
+                      child: SlideTransition(
+                        position: _textSlide,
+                        child: Column(
+                          children: [
+                            const Text(
+                              'Home Science with Simmee',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 23,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF7B1147),
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: const Color(0xFFF48FB1),
+                                ),
+                              ),
+                              child: const Text(
+                                '🌸 UGC NET • Home Science Studio ✨',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF880E4F),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+// ==========================================
+// 2. SILKY FEMININE BLOOM PAGE TRANSITION (60 FPS)
 // ==========================================
 
 class FloralPageRoute<T> extends PageRouteBuilder<T> {
@@ -30,7 +217,8 @@ class FloralPageRoute<T> extends PageRouteBuilder<T> {
                   end: Offset.zero,
                 ).animate(silkCurve),
                 child: ScaleTransition(
-                  scale: Tween<double>(begin: 0.978, end: 1.0).animate(silkCurve),
+                  scale:
+                      Tween<double>(begin: 0.978, end: 1.0).animate(silkCurve),
                   child: child,
                 ),
               ),
@@ -40,18 +228,14 @@ class FloralPageRoute<T> extends PageRouteBuilder<T> {
 }
 
 // ==========================================
-// 2. BUDGET-PHONE SAFE CARD ENTRANCE (ZERO SCROLL LAG)
+// 3. BUDGET-PHONE SAFE CARD ENTRANCE
 // ==========================================
 
 class PetalEntrance extends StatefulWidget {
   final Widget child;
   final int index;
 
-  const PetalEntrance({
-    super.key,
-    required this.child,
-    this.index = 0,
-  });
+  const PetalEntrance({super.key, required this.child, this.index = 0});
 
   @override
   State<PetalEntrance> createState() => _PetalEntranceState();
@@ -103,17 +287,14 @@ class _PetalEntranceState extends State<PetalEntrance>
     return RepaintBoundary(
       child: FadeTransition(
         opacity: _fade!,
-        child: SlideTransition(
-          position: _slide!,
-          child: widget.child,
-        ),
+        child: SlideTransition(position: _slide!, child: widget.child),
       ),
     );
   }
 }
 
 // ==========================================
-// 3. CUSHIONED SPRING TAP WITH HAPTIC FEEL
+// 4. CUSHIONED SPRING TAP WITH HAPTIC FEEL
 // ==========================================
 
 class BloomScaleTap extends StatefulWidget {
@@ -175,192 +356,11 @@ class _BloomScaleTapState extends State<BloomScaleTap>
 }
 
 // ==========================================
-// 4. GPU-ACCELERATED 3D FLIP FLASHCARD
-// ==========================================
-
-class FlipFlashcard extends StatefulWidget {
-  final String frontTitle;
-  final String frontContent;
-  final String backContent;
-  final Color accentColor;
-
-  const FlipFlashcard({
-    super.key,
-    required this.frontTitle,
-    required this.frontContent,
-    required this.backContent,
-    required this.accentColor,
-  });
-
-  @override
-  State<FlipFlashcard> createState() => _FlipFlashcardState();
-}
-
-class _FlipFlashcardState extends State<FlipFlashcard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _curved;
-  bool _isFront = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 420),
-    );
-    _curved = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeInOutCubic,
-    );
-  }
-
-  void _flip() {
-    HapticFeedback.lightImpact();
-    if (_isFront) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
-    }
-    _isFront = !_isFront;
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: GestureDetector(
-        onTap: _flip,
-        child: AnimatedBuilder(
-          animation: _curved,
-          builder: (_, __) {
-            final angle = _curved.value * math.pi;
-            final showBack = angle > math.pi / 2;
-            return Transform(
-              alignment: Alignment.center,
-              transform: Matrix4.identity()
-                ..setEntry(3, 2, 0.001)
-                ..rotateY(angle),
-              child: showBack
-                  ? Transform(
-                      alignment: Alignment.center,
-                      transform: Matrix4.identity()..rotateY(math.pi),
-                      child: _buildFace(
-                        isBack: true,
-                        label: 'ANSWER / KEY CONCEPT',
-                        text: widget.backContent,
-                      ),
-                    )
-                  : _buildFace(
-                      isBack: false,
-                      label: widget.frontTitle,
-                      text: widget.frontContent,
-                    ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFace({
-    required bool isBack,
-    required String label,
-    required String text,
-  }) {
-    return Material(
-      elevation: 2,
-      shadowColor: widget.accentColor.withAlpha(40),
-      borderRadius: BorderRadius.circular(22),
-      clipBehavior: Clip.antiAlias,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: isBack
-                ? [widget.accentColor, const Color(0xFF6A1B9A)]
-                : [Colors.white, const Color(0xFFFFF5F8)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          border: Border.all(
-            color: isBack
-                ? Colors.transparent
-                : widget.accentColor.withAlpha(70),
-            width: 1.4,
-          ),
-          borderRadius: BorderRadius.circular(22),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              decoration: BoxDecoration(
-                color:
-                    isBack ? Colors.white24 : widget.accentColor.withAlpha(24),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
-                  color: isBack ? Colors.white : widget.accentColor,
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              text,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 17,
-                height: 1.45,
-                fontWeight: FontWeight.w600,
-                color: isBack ? Colors.white : const Color(0xFF3A1C33),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.touch_app_rounded,
-                  size: 15,
-                  color: isBack ? Colors.white70 : Colors.grey.shade500,
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  isBack ? 'Tap to flip back' : 'Tap to reveal answer',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isBack ? Colors.white70 : Colors.grey.shade500,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ==========================================
-// 5. ZERO-ALLOCATION ROSE PETAL CELEBRATION (60 FPS)
+// 5. ZERO-ALLOCATION ROSE PETAL CELEBRATION
 // ==========================================
 
 class PetalCelebrationOverlay extends StatefulWidget {
   final VoidCallback onFinished;
-
   const PetalCelebrationOverlay({super.key, required this.onFinished});
 
   @override
@@ -482,18 +482,13 @@ class _PetalPainter extends CustomPainter {
 }
 
 // ==========================================
-// 6. SILKY ACCORDION EXPAND & FLUID TAB SWITCH
+// 6. SILKY ACCORDION, TAB SWITCH, PROGRESS & FLOATING LOTUS
 // ==========================================
 
 class SmoothExpand extends StatelessWidget {
   final bool expanded;
   final Widget child;
-
-  const SmoothExpand({
-    super.key,
-    required this.expanded,
-    required this.child,
-  });
+  const SmoothExpand({super.key, required this.expanded, required this.child});
 
   @override
   Widget build(BuildContext context) {
@@ -524,10 +519,7 @@ class FluidTabTransition extends StatelessWidget {
       switchOutCurve: Curves.easeIn,
       transitionBuilder: (widget, anim) =>
           FadeTransition(opacity: anim, child: widget),
-      child: KeyedSubtree(
-        key: ValueKey<int>(activeIndex),
-        child: child,
-      ),
+      child: KeyedSubtree(key: ValueKey<int>(activeIndex), child: child),
     );
   }
 }
@@ -630,26 +622,22 @@ class FluentScrollBehavior extends ScrollBehavior {
 }
 
 // ==========================================
-// 7. FEMININE ROSE-GOLD & FLORAL YOUTUBE VIDEO FRAME
-// (Zero overlap on video, 100% YouTube policy safe, 60 FPS!)
+// 7. FIXED COMPLETE 4-SIDED ROSE-GOLD VIDEO FRAME
+// (Zero blank video, NO YouTube link shortcut, full 16:9 ad space!)
 // ==========================================
 
 class FeminineVideoFrame extends StatefulWidget {
   final Widget player;
-  final String videoTitle;
-  final String videoId;
   final String unitBadge;
   final Color accentColor;
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
 
   const FeminineVideoFrame({
     super.key,
     required this.player,
-    required this.videoTitle,
-    required this.videoId,
     required this.unitBadge,
     required this.accentColor,
-    required this.onRetry,
+    this.onRetry,
   });
 
   @override
@@ -675,16 +663,12 @@ class _FeminineVideoFrameState extends State<FeminineVideoFrame>
     super.dispose();
   }
 
-  Future<void> _openInYouTubeApp() async {
-    final uri = Uri.parse('https://www.youtube.com/watch?v=${widget.videoId}');
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
-  }
-
   @override
   Widget build(BuildContext context) {
     final reduceAnim = MediaQuery.disableAnimationsOf(context);
 
     return Container(
+      width: double.infinity,
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           colors: [Color(0xFFFFF0F6), Color(0xFFF6EEFA)],
@@ -692,35 +676,28 @@ class _FeminineVideoFrameState extends State<FeminineVideoFrame>
           end: Alignment.bottomRight,
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
+          // Dainty Floral Ribbon Header (NO YouTube link shortcut!)
           Padding(
-            padding: const EdgeInsets.only(bottom: 7),
+            padding: const EdgeInsets.only(bottom: 6),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: const Color(0xFFF48FB1),
-                      width: 1,
-                    ),
+                    border: Border.all(color: const Color(0xFFF48FB1)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
-                        Icons.local_florist_rounded,
-                        size: 13,
-                        color: Color(0xFFC2185B),
-                      ),
+                      const Text('🌸', style: TextStyle(fontSize: 11)),
                       const SizedBox(width: 5),
                       Text(
                         widget.unitBadge,
@@ -733,108 +710,71 @@ class _FeminineVideoFrameState extends State<FeminineVideoFrame>
                     ],
                   ),
                 ),
-                Row(
-                  children: [
-                    InkWell(
-                      onTap: widget.onRetry,
-                      borderRadius: BorderRadius.circular(14),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 3,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.refresh_rounded,
-                              size: 14,
+                if (widget.onRetry != null)
+                  InkWell(
+                    onTap: widget.onRetry,
+                    borderRadius: BorderRadius.circular(14),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.refresh_rounded,
+                            size: 14,
+                            color: Color(0xFF880E4F),
+                          ),
+                          SizedBox(width: 3),
+                          Text(
+                            'Reload',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
                               color: Color(0xFF880E4F),
                             ),
-                            SizedBox(width: 3),
-                            Text(
-                              'Reload',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF880E4F),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    InkWell(
-                      onTap: _openInYouTubeApp,
-                      borderRadius: BorderRadius.circular(14),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 3,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.open_in_new_rounded,
-                              size: 13,
-                              color: Color(0xFF7E57C2),
-                            ),
-                            SizedBox(width: 3),
-                            Text(
-                              'YouTube',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF7E57C2),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _shimmerCtrl,
-              builder: (_, child) {
-                final angle =
-                    reduceAnim ? 0.5 : _shimmerCtrl.value * math.pi * 2;
-                return CustomPaint(
-                  foregroundPainter: _FloralCornerFiligreePainter(),
-                  child: Container(
-                    padding: const EdgeInsets.all(3.2),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(18),
-                      gradient: SweepGradient(
-                        transform: GradientRotation(angle),
-                        colors: const [
-                          Color(0xFFF48FB1),
-                          Color(0xFFFFD54F),
-                          Color(0xFFCE93D8),
-                          Color(0xFFEC407A),
-                          Color(0xFFF8BBD0),
-                          Color(0xFFF48FB1),
+                          ),
                         ],
                       ),
                     ),
-                    child: Container(
-                      padding: const EdgeInsets.all(2.5),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFF8FA),
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(13),
-                        child: child,
-                      ),
-                    ),
                   ),
-                );
-              },
+              ],
+            ),
+          ),
+
+          // Complete 4-Sided Shimmering Rose-Gold Border (NO ClipRRect over WebView!)
+          AnimatedBuilder(
+            animation: _shimmerCtrl,
+            builder: (_, child) {
+              final angle =
+                  reduceAnim ? 0.4 : _shimmerCtrl.value * math.pi * 2;
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(4.0),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: SweepGradient(
+                    transform: GradientRotation(angle),
+                    colors: const [
+                      Color(0xFFF48FB1),
+                      Color(0xFFFFD54F),
+                      Color(0xFFCE93D8),
+                      Color(0xFFEC407A),
+                      Color(0xFFF8BBD0),
+                      Color(0xFFF48FB1),
+                    ],
+                  ),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.all(2.0),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF8FA),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: child,
+                ),
+              );
+            },
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
               child: widget.player,
             ),
           ),
@@ -844,50 +784,126 @@ class _FeminineVideoFrameState extends State<FeminineVideoFrame>
   }
 }
 
-class _FloralCornerFiligreePainter extends CustomPainter {
-  final Paint _petalPaint = Paint()
-    ..color = const Color(0xFFE91E63)
-    ..style = PaintingStyle.fill;
-  final Paint _blushPaint = Paint()
-    ..color = const Color(0xFFF8BBD0)
-    ..style = PaintingStyle.fill;
-  final Paint _goldPaint = Paint()
-    ..color = const Color(0xFFFFD54F)
-    ..style = PaintingStyle.fill;
+// ==========================================
+// 8. FEMININE "UPCOMING LECTURE" ANIMATION (WHEN NO VIDEO UPLOADED YET!)
+// ==========================================
 
-  void _drawMiniBlossom(Canvas canvas, Offset center) {
-    for (int i = 0; i < 4; i++) {
-      final a = (i * math.pi / 2) + math.pi / 4;
-      final offset = Offset(
-        center.dx + math.cos(a) * 3.8,
-        center.dy + math.sin(a) * 3.8,
-      );
-      canvas.drawCircle(offset, 3.0, i.isEven ? _petalPaint : _blushPaint);
-    }
-    canvas.drawCircle(center, 2.0, _goldPaint);
-  }
+class UpcomingLectureAnimation extends StatefulWidget {
+  final bool isHindi;
+  final String topicTitle;
 
-  void _drawSparkle(Canvas canvas, Offset c, double r) {
-    final path = Path()
-      ..moveTo(c.dx, c.dy - r)
-      ..quadraticBezierTo(c.dx, c.dy, c.dx + r, c.dy)
-      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + r)
-      ..quadraticBezierTo(c.dx, c.dy, c.dx - r, c.dy)
-      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - r)
-      ..close();
-    canvas.drawPath(path, _goldPaint);
+  const UpcomingLectureAnimation({
+    super.key,
+    required this.isHindi,
+    required this.topicTitle,
+  });
+
+  @override
+  State<UpcomingLectureAnimation> createState() =>
+      _UpcomingLectureAnimationState();
+}
+
+class _UpcomingLectureAnimationState extends State<UpcomingLectureAnimation>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2800),
+    )..repeat(reverse: true);
   }
 
   @override
-  void paint(Canvas canvas, Size size) {
-    _drawMiniBlossom(canvas, const Offset(4, 4));
-    _drawMiniBlossom(canvas, Offset(size.width - 4, 4));
-    _drawMiniBlossom(canvas, Offset(4, size.height - 4));
-    _drawMiniBlossom(canvas, Offset(size.width - 4, size.height - 4));
-    _drawSparkle(canvas, Offset(size.width * 0.5, 2), 4.2);
-    _drawSparkle(canvas, Offset(size.width * 0.5, size.height - 2), 3.6);
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
   }
 
   @override
-  bool shouldRepaint(covariant _FloralCornerFiligreePainter oldDelegate) => false;
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFFFFE4F0), Color(0xFFF3E5F5), Color(0xFFFFF3E0)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (_, __) {
+            final dy = math.sin(_ctrl.value * math.pi) * -6;
+            final sparkleScale = 0.85 + _ctrl.value * 0.3;
+            return Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Transform.translate(
+                  offset: Offset(0, dy),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Transform.scale(
+                        scale: sparkleScale,
+                        child: const Text('✨', style: TextStyle(fontSize: 18)),
+                      ),
+                      const SizedBox(width: 10),
+                      const CircleAvatar(
+                        radius: 26,
+                        backgroundColor: Colors.white,
+                        child: Text('🌸', style: TextStyle(fontSize: 28)),
+                      ),
+                      const SizedBox(width: 10),
+                      Transform.scale(
+                        scale: sparkleScale,
+                        child: const Text('🦋', style: TextStyle(fontSize: 18)),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFC2185B),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    widget.isHindi ? '✨ जल्द आ रहा है (UPCOMING)' : '✨ UPCOMING LECTURE',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11.5,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(
+                    widget.isHindi
+                        ? 'सिम्मी मैम इस विषय का वीडियो जल्द अपलोड करेंगी 🌸'
+                        : 'Simmee Ma\'am is recording this class for you 🌸',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF7B1147),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
