@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 // ==========================================
-// FULL APP BILINGUAL ENGINE (ENGLISH & HINDI — 13 UNITS)
+// FULL APP BILINGUAL ENGINE (ENGLISH & HINDI)
 // ==========================================
 
 class AppStrings {
@@ -20,15 +22,15 @@ class AppStrings {
     'home': 'Home',
     'cutoff': 'Cut-Off',
     'practice': 'Practice',
-    'my_space': 'My Space',
+    'test_series_tab': 'Test Series',
     'explore_units': 'Explore Units (01 – 13)',
     'study_studio': 'Your Study Studio',
     'syllabus': 'Syllabus',
     'syllabus_sub': 'All 13 Units & 59 Topics',
     'focus': 'Focus',
     'focus_sub': '25-Min Study Timer',
-    'special_series': 'Special Test Series',
-    'special_sub': 'Exclusive Guides & PDFs',
+    'premium_series': 'Premium Test Series',
+    'premium_sub': 'Exclusive Tests & PDFs',
     'analytics': 'JRF Analytics',
     'mistakes': 'Mistake Notebook',
     'daily_sprint': 'Daily 5-Question Sprint',
@@ -51,7 +53,7 @@ class AppStrings {
     'app_language': 'App Language',
     'buy': 'Buy',
     'cutoffs_title': 'UGC NET Home Science Cut-Offs',
-    'cutoffs_sub': 'Last 5 Years Official Category-Wise Marks (Out of 300)',
+    'cutoffs_sub': 'Last 5 Years Official Category-Wise Marks (JRF & AP)',
     'sign_out': 'Sign Out',
     'switch_batch': 'Switch Batch',
     'sync_now': 'Sync Latest Content',
@@ -64,15 +66,15 @@ class AppStrings {
     'home': 'होम',
     'cutoff': 'कट-ऑफ',
     'practice': 'अभ्यास',
-    'my_space': 'मेरा स्पेस',
+    'test_series_tab': 'टेस्ट सीरीज़',
     'explore_units': 'यूनिट्स एक्सप्लोर करें (01 – 13)',
     'study_studio': 'आपका स्टडी स्टूडियो',
     'syllabus': 'पाठ्यक्रम',
     'syllabus_sub': 'सभी 13 यूनिट्स और 59 टॉपिक्स',
     'focus': 'फोकस',
     'focus_sub': '25 मिनट स्टडी टाइमर',
-    'special_series': 'स्पेशल टेस्ट सीरीज़',
-    'special_sub': 'विशेष गाइड्स और PDFs',
+    'premium_series': 'प्रीमियम टेस्ट सीरीज़',
+    'premium_sub': 'विशेष टेस्ट और PDFs',
     'analytics': 'JRF एनालिटिक्स',
     'mistakes': 'गलतियों की नोटबुक',
     'daily_sprint': 'दैनिक 5-प्रश्न स्प्रिंट',
@@ -94,7 +96,7 @@ class AppStrings {
     'app_language': 'ऐप की भाषा',
     'buy': 'खरीदें',
     'cutoffs_title': 'UGC NET होम साइंस कट-ऑफ',
-    'cutoffs_sub': 'पिछले 5 वर्षों के श्रेणी-वार अंक (300 में से)',
+    'cutoffs_sub': 'पिछले 5 वर्षों के श्रेणी-वार अंक (JRF व असिस्टेंट प्रोफेसर)',
     'sign_out': 'साइन आउट',
     'switch_batch': 'बैच बदलें',
     'sync_now': 'नया कंटेंट सिंक करें',
@@ -145,7 +147,6 @@ class MotivationNotificationService {
     _initialized = true;
   }
 
-  /// Schedules different motivational quotes every 4 hours from 6:00 AM to 12:00 Midnight IST
   static Future<void> scheduleDailyQuotes({required bool isHindi}) async {
     try {
       await init();
@@ -207,16 +208,15 @@ class MotivationNotificationService {
 }
 
 // ==========================================
-// 5-YEAR OFFICIAL UGC NET HOME SCIENCE (CODE 012) CUT-OFF SCREEN
+// EXACT 5-YEAR UGC NET HOME SCIENCE CUT-OFF TABLE (FROM YOUR IMAGE!)
 // ==========================================
 
 class CutoffRow {
   final String category;
   final String jrf;
-  final String asstProf;
-  final String phd;
+  final String ap;
 
-  const CutoffRow(this.category, this.jrf, this.asstProf, this.phd);
+  const CutoffRow(this.category, this.jrf, this.ap);
 }
 
 class CutoffSession {
@@ -226,47 +226,47 @@ class CutoffSession {
 }
 
 const List<CutoffSession> homeScienceCutoffs = [
-  CutoffSession('June 2026', [
-    CutoffRow('Unreserved (UR)', '220', '190', '166'),
-    CutoffRow('EWS', '208', '172', '150'),
-    CutoffRow('OBC (NCL)', '206', '174', '154'),
-    CutoffRow('SC', '194', '164', '148'),
-    CutoffRow('ST', '194', '164', '148'),
+  CutoffSession('2026', [
+    CutoffRow('UR', '220', '190'),
+    CutoffRow('EWS', '208', '172'),
+    CutoffRow('OBC-NCL', '206', '174'),
+    CutoffRow('SC', '194', '164'),
+    CutoffRow('ST', '194', '164'),
   ]),
-  CutoffSession('Dec 2025', [
-    CutoffRow('Unreserved (UR)', '212', '186', '162'),
-    CutoffRow('EWS', '202', '170', '146'),
-    CutoffRow('OBC (NCL)', '200', '168', '150'),
-    CutoffRow('SC', '192', '160', '142'),
-    CutoffRow('ST', '182', '156', '138'),
+  CutoffSession('2025', [
+    CutoffRow('UR', '202', '174'),
+    CutoffRow('EWS', '192', '156'),
+    CutoffRow('OBC-NCL', '188', '156'),
+    CutoffRow('SC', '182', '148'),
+    CutoffRow('ST', '176', '146'),
   ]),
-  CutoffSession('June 2025', [
-    CutoffRow('Unreserved (UR)', '202', '174', '150'),
-    CutoffRow('EWS', '192', '156', '136'),
-    CutoffRow('OBC (NCL)', '188', '156', '138'),
-    CutoffRow('SC', '182', '150', '134'),
-    CutoffRow('ST', '176', '146', '130'),
+  CutoffSession('2024', [
+    CutoffRow('UR', '214', '188'),
+    CutoffRow('EWS', '200', '170'),
+    CutoffRow('OBC-NCL', '202', '172'),
+    CutoffRow('SC', '194', '164'),
+    CutoffRow('ST', '186', '162'),
   ]),
-  CutoffSession('Dec 2024', [
-    CutoffRow('Unreserved (UR)', '204', '180', '158'),
-    CutoffRow('EWS', '196', '164', '144'),
-    CutoffRow('OBC (NCL)', '192', '164', '146'),
-    CutoffRow('SC', '180', '156', '138'),
-    CutoffRow('ST', '176', '150', '134'),
+  CutoffSession('Dec 2023', [
+    CutoffRow('UR', '204', '178'),
+    CutoffRow('EWS', '196', '158'),
+    CutoffRow('OBC-NCL', '192', '164'),
+    CutoffRow('SC', '180', '154'),
+    CutoffRow('ST', '186', '156'),
   ]),
-  CutoffSession('June 2024', [
-    CutoffRow('Unreserved (UR)', '214', '188', '166'),
-    CutoffRow('EWS', '200', '170', '146'),
-    CutoffRow('OBC (NCL)', '202', '172', '152'),
-    CutoffRow('SC', '194', '164', '144'),
-    CutoffRow('ST', '184', '158', '140'),
+  CutoffSession('June 2023', [
+    CutoffRow('UR', '204', '184'),
+    CutoffRow('EWS', '194', '168'),
+    CutoffRow('OBC-NCL', '190', '168'),
+    CutoffRow('SC', '184', '160'),
+    CutoffRow('ST', '182', '156'),
   ]),
   CutoffSession('Dec 2022', [
-    CutoffRow('Unreserved (UR)', '208', '180', '—'),
-    CutoffRow('EWS', '200', '164', '—'),
-    CutoffRow('OBC (NCL)', '188', '162', '—'),
-    CutoffRow('SC', '186', '152', '—'),
-    CutoffRow('ST', '178', '156', '—'),
+    CutoffRow('UR', '208', '180'),
+    CutoffRow('EWS', '200', '164'),
+    CutoffRow('OBC-NCL', '188', '162'),
+    CutoffRow('SC', '186', '152'),
+    CutoffRow('ST', '182', '156'),
   ]),
 ];
 
@@ -344,7 +344,7 @@ class _CutoffScreenState extends State<CutoffScreen> {
         const SizedBox(height: 14),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -356,14 +356,13 @@ class _CutoffScreenState extends State<CutoffScreen> {
                     color: Color(0xFF880E4F),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Table(
                   border: TableBorder.all(color: const Color(0xFFF3D1E0)),
                   columnWidths: const {
-                    0: FlexColumnWidth(2.1),
-                    1: FlexColumnWidth(1),
-                    2: FlexColumnWidth(1.2),
-                    3: FlexColumnWidth(1),
+                    0: FlexColumnWidth(1.6),
+                    1: FlexColumnWidth(1.2),
+                    2: FlexColumnWidth(1.4),
                   },
                   children: [
                     TableRow(
@@ -371,8 +370,7 @@ class _CutoffScreenState extends State<CutoffScreen> {
                       children: [
                         _th(hi ? 'श्रेणी' : 'Category'),
                         _th('JRF'),
-                        _th(hi ? 'असि. प्रो.' : 'Asst. Prof'),
-                        _th('PhD'),
+                        _th(hi ? 'असिस्टेंट प्रो. (AP)' : 'Assistant Prof. (AP)'),
                       ],
                     ),
                     ...session.rows.map(
@@ -380,8 +378,7 @@ class _CutoffScreenState extends State<CutoffScreen> {
                         children: [
                           _td(r.category, bold: true),
                           _td(r.jrf, color: const Color(0xFFC2185B), bold: true),
-                          _td(r.asstProf, color: const Color(0xFF5E35B1)),
-                          _td(r.phd),
+                          _td(r.ap, color: const Color(0xFF5E35B1), bold: true),
                         ],
                       ),
                     ),
@@ -390,8 +387,8 @@ class _CutoffScreenState extends State<CutoffScreen> {
                 const SizedBox(height: 10),
                 Text(
                   hi
-                      ? 'नोट: सभी अंक कुल 300 (पेपर I + पेपर II) में से हैं। आधिकारिक जानकारी हेतु ugcnet.nta.nic.in देखें।'
-                      : 'Note: Marks shown are combined Paper I + Paper II (out of 300). Official site: ugcnet.nta.nic.in',
+                      ? 'नोट: सभी अंक कुल 300 (पेपर I + पेपर II) में से हैं।'
+                      : 'Note: Cut-off marks shown are combined Paper I + Paper II (out of 300).',
                   style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
                 ),
               ],
@@ -403,25 +400,25 @@ class _CutoffScreenState extends State<CutoffScreen> {
   }
 
   Widget _th(String text) => Padding(
-        padding: const EdgeInsets.all(9),
+        padding: const EdgeInsets.all(10),
         child: Text(
           text,
           textAlign: TextAlign.center,
           style: const TextStyle(
             fontWeight: FontWeight.bold,
-            fontSize: 12,
+            fontSize: 12.5,
             color: Color(0xFF880E4F),
           ),
         ),
       );
 
   Widget _td(String text, {bool bold = false, Color? color}) => Padding(
-        padding: const EdgeInsets.all(9),
+        padding: const EdgeInsets.all(10),
         child: Text(
           text,
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: 13.5,
             fontWeight: bold ? FontWeight.bold : FontWeight.normal,
             color: color ?? const Color(0xFF2D1B2A),
           ),
@@ -430,7 +427,7 @@ class _CutoffScreenState extends State<CutoffScreen> {
 }
 
 // ==========================================
-// 13 DIFFERENT UNIT-CLICK INTERACTIVE ANIMATIONS (60 FPS)
+// 13 DIFFERENT UNIT-CLICK INTERACTIVE ANIMATIONS
 // ==========================================
 
 class UnitThemeBurstOverlay extends StatefulWidget {
@@ -453,19 +450,19 @@ class _UnitThemeBurstOverlayState extends State<UnitThemeBurstOverlay>
   bool _done = false;
 
   static const List<List<String>> _unitEmojis = [
-    ['🍲', '🥗', '🍓', '✨'], // Unit 01: Food Science
-    ['🧬', '🥑', '💚', '✨'], // Unit 02: Nutrition Science
-    ['🍎', '⚖️', '🌸', '✨'], // Unit 03: Food & Nutrition
-    ['🏨', '🎓', '🏛️', '✨'], // Unit 04: Institutional Mgmt
-    ['👗', '✂️', '🎀', '🌸'], // Unit 05: Clothing
-    ['🧵', '🧶', '🪡', '✨'], // Unit 06: Textiles
-    ['🎨', '🧣', '🌺', '✨'], // Unit 07: Clothing & Textiles
-    ['🏡', '💎', '🛋️', '🌸'], // Unit 08: Family Resource Mgmt
-    ['🧸', '🦋', '💖', '🌟'], // Unit 09: Human Development
-    ['📚', '🌱', '🎓', '✨'], // Unit 10: Non-formal Education
-    ['📢', '📡', '💌', '✨'], // Unit 11: Dev & Edu Communication
-    ['🤝', '💡', '🌸', '🏆'], // Unit 12: Home Sci Extension
-    ['🔬', '📊', '📝', '✨'], // Unit 13: Methods of Research
+    ['🍲', '🥗', '🍓', '✨'],
+    ['🧬', '🥑', '💚', '✨'],
+    ['🍎', '⚖️', '🌸', '✨'],
+    ['🏨', '🎓', '🏛️', '✨'],
+    ['👗', '✂️', '🎀', '🌸'],
+    ['🧵', '🧶', '🪡', '✨'],
+    ['🎨', '🧣', '🌺', '✨'],
+    ['🏡', '💎', '🛋️', '🌸'],
+    ['🧸', '🦋', '💖', '🌟'],
+    ['📚', '🌱', '🎓', '✨'],
+    ['📢', '📡', '💌', '✨'],
+    ['🤝', '💡', '🌸', '🏆'],
+    ['🔬', '📊', '📝', '✨'],
   ];
 
   @override
@@ -532,8 +529,28 @@ class _UnitThemeBurstOverlayState extends State<UnitThemeBurstOverlay>
 }
 
 // ==========================================
-// CUTE FULL-SCREEN STUDY BUDDIES (UNICORNS & EMOJIS EVERY 3 MINUTES!)
+// BOUNCING COLORFUL FISHES & EMOJIS (NEVER LEAVE SCREEN + BURST INTO PINK HEARTS ON TOUCH!)
 // ==========================================
+
+class _BouncingBuddy {
+  final int id;
+  final String emoji;
+  double x, y, vx, vy;
+  _BouncingBuddy({
+    required this.id,
+    required this.emoji,
+    required this.x,
+    required this.y,
+    required this.vx,
+    required this.vy,
+  });
+}
+
+class _HeartBurst {
+  final double cx, cy;
+  double age = 0.0; // 0.0 -> 0.85 sec
+  _HeartBurst({required this.cx, required this.cy});
+}
 
 class CuteStudyBuddyOverlay extends StatefulWidget {
   final bool active;
@@ -545,115 +562,218 @@ class CuteStudyBuddyOverlay extends StatefulWidget {
 
 class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
     with SingleTickerProviderStateMixin {
-  Timer? _intervalTimer;
-  Timer? _initialPreviewTimer;
-  late final AnimationController _moveCtrl;
-  final math.Random _rng = math.Random();
+  static const List<String> _pool = [
+    '🐠', '🐟', '🐡', '🐬', '🐳', '🐙',
+    '🦄', '🦋', '🌸', '🌺', '🎀', '🧸',
+    '🍓', '🧁', '🐥', '🦢', '✨', '🌷', '🐝', '🍭',
+  ];
 
-  static const _buddies = ['🦄', '🦋', '🌸', '✨', '🎀', '🧸', '🐝', '💫'];
-  String _currentEmoji = '🦄';
-  int _direction = 0;
-  double _laneFactor = 0.4;
-  bool _showing = false;
+  final math.Random _rng = math.Random();
+  final List<_BouncingBuddy> _buddies = [];
+  final List<_HeartBurst> _bursts = [];
+  late final Ticker _ticker;
+  Timer? _spawnTimer;
+  Duration _lastElapsed = Duration.zero;
+  double _areaW = 360;
+  double _areaH = 520;
+  int _nextId = 1;
 
   @override
   void initState() {
     super.initState();
-    _moveCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2600),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() => _showing = false);
-        }
-      });
-    if (widget.active) _startTimers();
+    _ticker = createTicker(_onTick);
+    if (widget.active) _activate();
   }
 
   @override
   void didUpdateWidget(covariant CuteStudyBuddyOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active && !oldWidget.active) {
-      _startTimers();
+      _activate();
     } else if (!widget.active && oldWidget.active) {
-      _stopTimers();
+      _deactivate();
     }
   }
 
-  void _startTimers() {
-    _stopTimers();
-    _initialPreviewTimer = Timer(const Duration(seconds: 8), _launchBuddy);
-    _intervalTimer = Timer.periodic(
-      const Duration(minutes: 3),
-      (_) => _launchBuddy(),
+  void _activate() {
+    _deactivate();
+    // Spawn 2 initial colorful fish/emojis right away so screen feels alive!
+    Future.delayed(const Duration(seconds: 2), () {
+      if (!mounted || !widget.active) return;
+      _spawnBuddy();
+      _spawnBuddy();
+    });
+    // Add a fresh buddy every 2 minutes (max 4 bouncing at once for clean 60 FPS!)
+    _spawnTimer = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (mounted && widget.active && _buddies.length < 4) {
+        _spawnBuddy();
+      }
+    });
+    _lastElapsed = Duration.zero;
+    if (!_ticker.isActive) _ticker.start();
+  }
+
+  void _deactivate() {
+    _spawnTimer?.cancel();
+    if (_ticker.isActive) _ticker.stop();
+    _buddies.clear();
+    _bursts.clear();
+  }
+
+  void _spawnBuddy() {
+    final maxW = math.max(120.0, _areaW - 48);
+    final maxH = math.max(120.0, _areaH - 48);
+    final speed = 42.0 + _rng.nextDouble() * 34.0;
+    final angle = (0.35 + _rng.nextDouble() * 0.9) +
+        (_rng.nextInt(4) * math.pi / 2);
+
+    _buddies.add(
+      _BouncingBuddy(
+        id: _nextId++,
+        emoji: _pool[_rng.nextInt(_pool.length)],
+        x: 16 + _rng.nextDouble() * (maxW - 32),
+        y: 16 + _rng.nextDouble() * (maxH - 32),
+        vx: math.cos(angle) * speed,
+        vy: math.sin(angle) * speed,
+      ),
     );
   }
 
-  void _stopTimers() {
-    _initialPreviewTimer?.cancel();
-    _intervalTimer?.cancel();
-    _moveCtrl.stop();
-    if (_showing && mounted) setState(() => _showing = false);
+  void _onTick(Duration elapsed) {
+    if (!mounted || !widget.active) return;
+    final dt = _lastElapsed == Duration.zero
+        ? 0.016
+        : ((elapsed - _lastElapsed).inMicroseconds / 1000000.0)
+            .clamp(0.0, 0.05);
+    _lastElapsed = elapsed;
+
+    if (_buddies.isEmpty && _bursts.isEmpty) return;
+
+    final maxX = math.max(40.0, _areaW - 44);
+    final maxY = math.max(40.0, _areaH - 44);
+
+    // Bounce inside screen edges & corners — NEVER leave the screen!
+    for (final b in _buddies) {
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      if (b.x <= 6) {
+        b.x = 6;
+        b.vx = b.vx.abs();
+      } else if (b.x >= maxX) {
+        b.x = maxX;
+        b.vx = -b.vx.abs();
+      }
+
+      if (b.y <= 6) {
+        b.y = 6;
+        b.vy = b.vy.abs();
+      } else if (b.y >= maxY) {
+        b.y = maxY;
+        b.vy = -b.vy.abs();
+      }
+    }
+
+    // Update Pink Heart Bursts
+    for (final h in _bursts) {
+      h.age += dt;
+    }
+    _bursts.removeWhere((h) => h.age >= 0.85);
+
+    setState(() {});
   }
 
-  void _launchBuddy() {
-    if (!mounted || !widget.active) return;
+  void _popIntoPinkHearts(_BouncingBuddy buddy) {
+    HapticFeedback.lightImpact();
     setState(() {
-      _currentEmoji = _buddies[_rng.nextInt(_buddies.length)];
-      _direction = _rng.nextInt(4);
-      _laneFactor = 0.2 + _rng.nextDouble() * 0.58;
-      _showing = true;
+      _bursts.add(_HeartBurst(cx: buddy.x + 16, cy: buddy.y + 16));
+      _buddies.removeWhere((b) => b.id == buddy.id);
     });
-    _moveCtrl.forward(from: 0);
+    // If all popped, gently spawn a new colorful friend in 18 seconds!
+    if (_buddies.isEmpty) {
+      Future.delayed(const Duration(seconds: 18), () {
+        if (mounted && widget.active && _buddies.isEmpty) _spawnBuddy();
+      });
+    }
   }
 
   @override
   void dispose() {
-    _stopTimers();
-    _moveCtrl.dispose();
+    _deactivate();
+    _ticker.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_showing || !widget.active) return const SizedBox.shrink();
-    final size = MediaQuery.of(context).size;
+    if (!widget.active || MediaQuery.disableAnimationsOf(context)) {
+      return const SizedBox.shrink();
+    }
 
-    return IgnorePointer(
-      child: RepaintBoundary(
-        child: AnimatedBuilder(
-          animation: _moveCtrl,
-          builder: (_, child) {
-            final t = _moveCtrl.value;
-            double x = 0, y = 0;
-            final bob = math.sin(t * math.pi * 6) * 10;
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        _areaW = constraints.maxWidth;
+        _areaH = constraints.maxHeight;
 
-            if (_direction == 0) {
-              x = -40 + t * (size.width + 80);
-              y = size.height * _laneFactor + bob;
-            } else if (_direction == 1) {
-              x = size.width + 40 - t * (size.width + 80);
-              y = size.height * _laneFactor + bob;
-            } else if (_direction == 2) {
-              x = -40 + t * (size.width + 80);
-              y = size.height * 0.8 - t * (size.height * 0.65) + bob;
-            } else {
-              x = size.width * _laneFactor + bob;
-              y = size.height + 40 - t * (size.height + 80);
-            }
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // Bouncing Colorful Fishes & Emojis (Tap to pop into pink hearts!)
+            for (final b in _buddies)
+              Positioned(
+                left: b.x,
+                top: b.y,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _popIntoPinkHearts(b),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Transform(
+                      alignment: Alignment.center,
+                      // Faces swimming direction naturally!
+                      transform: Matrix4.diagonal3Values(
+                        b.vx > 0 ? -1.0 : 1.0,
+                        1.0,
+                        1.0,
+                      ),
+                      child: Text(
+                        b.emoji,
+                        style: const TextStyle(fontSize: 30),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
 
-            return Stack(
-              children: [
-                Positioned(left: x, top: y, child: child!),
-              ],
-            );
-          },
-          child: Text(
-            _currentEmoji,
-            style: const TextStyle(fontSize: 34),
-          ),
-        ),
-      ),
+            // Pink Heart Bursts 💖🩷💗 when user touches any emoji/fish!
+            for (final burst in _bursts)
+              ...List.generate(8, (i) {
+                final t = (burst.age / 0.85).clamp(0.0, 1.0);
+                final angle = (i / 8) * math.pi * 2;
+                final dist = 12 + t * 56;
+                final hx = burst.cx + math.cos(angle) * dist - 10;
+                final hy = burst.cy + math.sin(angle) * dist - (t * 28) - 10;
+                const hearts = ['💖', '🩷', '💗', '💕'];
+                return Positioned(
+                  left: hx,
+                  top: hy,
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: (1.0 - t).clamp(0.0, 1.0),
+                      child: Transform.scale(
+                        scale: 0.7 + (1.0 - t) * 0.65,
+                        child: Text(
+                          hearts[i % hearts.length],
+                          style: const TextStyle(fontSize: 20),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+          ],
+        );
+      },
     );
   }
 }
