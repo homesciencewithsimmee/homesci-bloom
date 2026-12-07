@@ -4,6 +4,12 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
+    paths-ignore:
+      - 'syllabus_content.json'
+      - 'admin.html'
+      - 'admin_syllabus.js'
+      - 'lib/teacher_admin_app.dart'
+      - '.github/workflows/build_teacher_apk.yml'
 
 permissions:
   contents: write
@@ -42,7 +48,6 @@ jobs:
           sed -i 's/Duration(minutes: 2)/Duration(minutes: 3)/g' lib/app_strings_and_notifications.dart
 
           python3 - << 'PYEOF'
-          # 1. Wire live GitHub JSON URL + No-Cache Fetch + Offline Caching in models_and_data.dart
           md_path = "lib/models_and_data.dart"
           md = open(md_path, encoding="utf-8").read().replace("\r\n", "\n")
           live_url = "https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json"
@@ -78,7 +83,6 @@ jobs:
               md = md.replace(old_load_end, new_load_end, 1)
           open(md_path, "w", encoding="utf-8").write(md)
 
-          # 2. No-Cache Fetch for Premium Test Series in premium_store.dart
           ps_path = "lib/premium_store.dart"
           ps = open(ps_path, encoding="utf-8").read().replace("\r\n", "\n")
           ps = ps.replace(
@@ -87,7 +91,6 @@ jobs:
           )
           open(ps_path, "w", encoding="utf-8").write(ps)
 
-          # 3. Back-to-Home PopScope + Auto-Sync on App Resume in main.dart
           mp = "lib/main.dart"
           s = open(mp, encoding="utf-8").read().replace("\r\n", "\n")
           start = "    return Scaffold(\n      appBar: AppBar(\n        backgroundColor: const Color(0xFF9C1B56),\n        foregroundColor: Colors.white,\n        elevation: 0,\n        title: Text(\n          titles[_tab],"
@@ -107,7 +110,6 @@ jobs:
           if "AppLifecycleState.resumed" not in s and old_life in s:
               s = s.replace(old_life, new_life, 1)
           open(mp, "w", encoding="utf-8").write(s)
-          print("Live Auto-Sync, Offline Cache & Back-to-Home applied!")
           PYEOF
 
           sed -i '/void _popIntoPinkHearts/,$d' lib/app_strings_and_notifications.dart
@@ -197,7 +199,6 @@ jobs:
             }
           }
           EOF
-          ls -la lib/
 
       - name: Apply Logo, UPI Queries, Notifications & Desugaring
         run: |
@@ -234,6 +235,6 @@ jobs:
       - name: Publish Direct Downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.2.${{ github.run_number }}
-          name: Home Science with Simmee v4.2.${{ github.run_number }}
+          tag_name: v4.3.${{ github.run_number }}
+          name: Home Science with Simmee v4.3.${{ github.run_number }}
           files: Home-Science-with-Simmee.apk
