@@ -38,6 +38,8 @@ jobs:
           cp -r /tmp/my_code/lib ./
           cp /tmp/my_code/pubspec.yaml ./
           sed -i 's/10-Unit/13-Unit/g' lib/auth_and_batch_screens.dart
+          sed -i 's/Duration(seconds: 2)/Duration(minutes: 3)/g' lib/app_strings_and_notifications.dart
+          sed -i 's/Duration(minutes: 2)/Duration(minutes: 3)/g' lib/app_strings_and_notifications.dart
           sed -i '/void _popIntoPinkHearts/,$d' lib/app_strings_and_notifications.dart
           cat << 'EOF' >> lib/app_strings_and_notifications.dart
             void _popIntoPinkHearts(_BouncingBuddy buddy) {
@@ -47,7 +49,7 @@ jobs:
                 _buddies.removeWhere((b) => b.id == buddy.id);
               });
               if (_buddies.isEmpty) {
-                Future.delayed(const Duration(seconds: 18), () {
+                Future.delayed(const Duration(minutes: 3), () {
                   if (mounted && widget.active && _buddies.isEmpty) _spawnBuddy();
                 });
               }
