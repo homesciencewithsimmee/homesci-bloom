@@ -29,7 +29,7 @@ class InteractiveGuideModule {
 
   factory InteractiveGuideModule.fromJson(Map<String, dynamic> j) =>
       InteractiveGuideModule(
-        title: j['title'] ?? 'Special Study Guide',
+        title: j['title'] ?? 'Premium Study Guide',
         subtitle: j['subtitle'] ?? '',
         contentEn: j['htmlContent'] ?? j['contentEn'] ?? '<p>Coming soon.</p>',
         contentHi: j['htmlContentHi'] ?? j['contentHi'],
@@ -58,7 +58,7 @@ class SpecialTestPack {
   final String productId;
   final String title;
   final String subtitle;
-  final int priceAmount; // In INR
+  final int priceAmount;
   final String? badge;
   final Color accentColor;
   final List<String> highlights;
@@ -106,8 +106,8 @@ class SpecialTestPack {
 const List<SpecialTestPack> defaultSpecialPacks = [
   SpecialTestPack(
     productId: 'homesci_special_pyq_pdf',
-    title: '10-Year Solved PYQ Special Pack',
-    subtitle: '2015–2025 UGC NET Home Science Official Solved Papers & PDFs',
+    title: '10-Year Solved PYQ Premium Pack',
+    subtitle: '2015–2026 UGC NET Home Science Official Solved Papers & PDFs',
     priceAmount: 199,
     badge: 'MOST POPULAR',
     accentColor: Color(0xFFC2185B),
@@ -123,7 +123,7 @@ const List<SpecialTestPack> defaultSpecialPacks = [
   ),
   SpecialTestPack(
     productId: 'homesci_special_mock_series',
-    title: 'JRF Ranker Special Mock Test Series',
+    title: 'JRF Ranker Premium Mock Test Series',
     subtitle: '15 Full-Length Exam-Level Paper 2 Mock Tests & Solution Guides',
     priceAmount: 299,
     badge: 'JRF BOOSTER',
@@ -140,14 +140,14 @@ const List<SpecialTestPack> defaultSpecialPacks = [
   ),
   SpecialTestPack(
     productId: 'homesci_complete_jrf_combo',
-    title: 'Complete JRF Special Combo Pack',
-    subtitle: 'Unlocks ALL 10-Year Solved PYQs + 15 JRF Special Mock Tests',
+    title: 'Complete JRF Premium Combo Pack',
+    subtitle: 'Unlocks ALL 10-Year Solved PYQs + 15 JRF Premium Mock Tests',
     priceAmount: 399,
     badge: 'BEST VALUE',
     accentColor: Color(0xFF880E4F),
     highlights: [
       'Unlocks ALL 10-Year Solved PYQ Papers & PDFs',
-      'Unlocks ALL 15 JRF Ranker Special Mock Tests',
+      'Unlocks ALL 15 JRF Ranker Premium Mock Tests',
       'Bonus: Last-Minute Theorists, Acts & Formula Booklet',
       'One-time payment (No monthly subscription)',
     ],
@@ -157,12 +157,7 @@ const List<SpecialTestPack> defaultSpecialPacks = [
   ),
 ];
 
-// ==========================================
-// UPI PAYMENT REDIRECT & PACK CONTROLLER
-// ==========================================
-
 class PremiumBillingController extends ChangeNotifier {
-  // Replace with your actual UPI ID (e.g., simmee.homesci@okaxis or 9876543210@ybl)
   static const String educatorUpiId = 'simmee@upi';
   static const String educatorPayeeName = 'Home Science with Simmee';
 
@@ -224,7 +219,6 @@ class PremiumBillingController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Directly redirects the student to an installed UPI payment app (GPay, PhonePe, Paytm, BHIM)
   Future<bool> launchUpiPayment(SpecialTestPack pack) async {
     final upiUri = Uri(
       scheme: 'upi',
@@ -255,240 +249,235 @@ class BillingScope extends InheritedNotifier<PremiumBillingController> {
   }
 }
 
-// ==========================================
-// SPECIAL TEST SERIES PAYMENT SCREEN ("Buy" BUTTON ONLY — NO FREE PREVIEWS!)
-// ==========================================
-
 class SpecialTestSeriesStoreScreen extends StatelessWidget {
-  const SpecialTestSeriesStoreScreen({super.key});
+  final bool embedded;
+  const SpecialTestSeriesStoreScreen({super.key, this.embedded = false});
 
   @override
   Widget build(BuildContext context) {
     final billing = BillingScope.of(context);
     final hi = SessionScope.of(context).isHindi;
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF880E4F),
-        foregroundColor: Colors.white,
-        title: Text(AppStrings.t('special_series', hi)),
-      ),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF880E4F), Color(0xFF6A1B9A)],
-                ),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '✨ SPECIAL JRF TEST SERIES',
-                    style: TextStyle(
-                      color: Colors.amberAccent,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.1,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    hi
-                        ? 'सभी लेक्चर वीडियो, नोट्स, नियमित मॉक और PYQs बिल्कुल मुफ्त हैं!'
-                        : 'All Lecture Videos, Notes, Regular Mocks & PYQs are 100% FREE!',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    hi
-                        ? 'विशेष JRF टेस्ट सीरीज़ और PYQ पैक खरीदने के लिए नीचे Buy पर क्लिक करें।'
-                        : 'Tap Buy on any Special Test Series pack to pay directly through your phone\'s UPI app.',
-                    style: const TextStyle(color: Colors.white70, fontSize: 12.5),
-                  ),
-                ],
-              ),
+    final body = ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF880E4F), Color(0xFF6A1B9A)],
             ),
-            const SizedBox(height: 16),
-            ...billing.packs.asMap().entries.map((entry) {
-              final pack = entry.value;
-              final unlocked = billing.isPackUnlocked(pack.productId);
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '✨ PREMIUM JRF TEST SERIES',
+                style: TextStyle(
+                  color: Colors.amberAccent,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.1,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                hi
+                    ? 'सभी लेक्चर वीडियो, नोट्स, नियमित मॉक और PYQs बिल्कुल मुफ्त हैं!'
+                    : 'All Lecture Videos, Notes, Regular Mocks & PYQs are 100% FREE!',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                hi
+                    ? 'प्रीमियम JRF टेस्ट सीरीज़ खरीदने के लिए नीचे खरीदें (Buy) पर टैप करें।'
+                    : 'Tap Buy on any Premium Test Series pack to pay directly via your phone\'s UPI app.',
+                style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        ...billing.packs.asMap().entries.map((entry) {
+          final pack = entry.value;
+          final unlocked = billing.isPackUnlocked(pack.productId);
 
-              return PetalEntrance(
-                index: entry.key,
-                child: Card(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                    side: BorderSide(
-                      color: unlocked
-                          ? Colors.green.shade400
-                          : pack.accentColor.withAlpha(90),
-                      width: 1.4,
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+          return PetalEntrance(
+            index: entry.key,
+            child: Card(
+              margin: const EdgeInsets.only(bottom: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(
+                  color: unlocked
+                      ? Colors.green.shade400
+                      : pack.accentColor.withAlpha(90),
+                  width: 1.4,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        if (pack.badge != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: pack.accentColor,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              pack.badge!,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: unlocked
+                                ? Colors.green.shade50
+                                : const Color(0xFFFFF0F5),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            unlocked ? 'UNLOCKED ✓' : pack.priceLabel,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: unlocked
+                                  ? Colors.green.shade800
+                                  : pack.accentColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      pack.title,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF3A1C33),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      pack.subtitle,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                    const Divider(height: 20),
+                    ...pack.highlights.map(
+                      (h) => Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (pack.badge != null)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: pack.accentColor,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Text(
-                                  pack.badge!,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: unlocked
-                                    ? Colors.green.shade50
-                                    : const Color(0xFFFFF0F5),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 17,
+                              color: pack.accentColor,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
                               child: Text(
-                                unlocked ? 'UNLOCKED ✓' : pack.priceLabel,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: unlocked
-                                      ? Colors.green.shade800
-                                      : pack.accentColor,
-                                ),
+                                h,
+                                style: const TextStyle(fontSize: 13),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
-                        Text(
-                          pack.title,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF3A1C33),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          pack.subtitle,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                        const Divider(height: 20),
-                        ...pack.highlights.map(
-                          (h) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 17,
-                                  color: pack.accentColor,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    h,
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        SizedBox(
-                          width: double.infinity,
-                          child: unlocked
-                              ? FilledButton.icon(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: Colors.green.shade700,
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 13,
-                                    ),
-                                  ),
-                                  onPressed: () => Navigator.push(
-                                    context,
-                                    FloralPageRoute(
-                                      page: UnlockedPackScreen(pack: pack),
-                                    ),
-                                  ),
-                                  icon: const Icon(Icons.auto_stories_rounded),
-                                  label: Text(hi ? 'पैक खोलें' : 'Open Pack'),
-                                )
-                              : FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: pack.accentColor,
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 13,
-                                    ),
-                                  ),
-                                  onPressed: () async {
-                                    final opened =
-                                        await billing.launchUpiPayment(pack);
-                                    if (!opened && context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            hi
-                                                ? 'आपके फ़ोन में कोई UPI ऐप नहीं मिला (GPay / PhonePe / Paytm इंस्टॉल करें)।'
-                                                : 'No UPI payment app found on this phone (install GPay, PhonePe, or Paytm).',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  },
-                                  child: Text(
-                                    AppStrings.t('buy', hi),
-                                    style: const TextStyle(
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: unlocked
+                          ? FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.green.shade700,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 13),
+                              ),
+                              onPressed: () => Navigator.push(
+                                context,
+                                FloralPageRoute(
+                                  page: UnlockedPackScreen(pack: pack),
+                                ),
+                              ),
+                              icon: const Icon(Icons.auto_stories_rounded),
+                              label: Text(hi ? 'पैक खोलें' : 'Open Pack'),
+                            )
+                          : FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: pack.accentColor,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 13),
+                              ),
+                              onPressed: () async {
+                                final opened =
+                                    await billing.launchUpiPayment(pack);
+                                if (!opened && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        hi
+                                            ? 'आपके फ़ोन में कोई UPI ऐप नहीं मिला (GPay / PhonePe / Paytm इंस्टॉल करें)।'
+                                            : 'No UPI payment app found on this phone.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                              child: Text(
+                                AppStrings.t('buy', hi),
+                                style: const TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                    ),
+                  ],
                 ),
-              );
-            }),
-          ],
-        ),
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+
+    if (embedded) return body;
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF880E4F),
+        foregroundColor: Colors.white,
+        title: Text(AppStrings.t('premium_series', hi)),
       ),
+      body: SafeArea(top: false, child: body),
     );
   }
 }
@@ -498,8 +487,7 @@ class UnlockedPackScreen extends StatelessWidget {
   const UnlockedPackScreen({super.key, required this.pack});
 
   Future<void> _openPdf(BuildContext context, String url) async {
-    final uri = Uri.parse(url);
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -576,7 +564,7 @@ class UnlockedPackScreen extends StatelessWidget {
               PracticeMockTab(
                 questions: allMocks,
                 accentColor: pack.accentColor,
-                title: '${pack.title} — Special Mock',
+                title: '${pack.title} — Premium Mock',
               ),
               allPdfs.isEmpty
                   ? const Center(child: Text('No PDFs in this pack yet.'))
