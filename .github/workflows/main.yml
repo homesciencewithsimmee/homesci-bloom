@@ -38,6 +38,93 @@ jobs:
           cp -r /tmp/my_code/lib ./
           cp /tmp/my_code/pubspec.yaml ./
           sed -i 's/10-Unit/13-Unit/g' lib/auth_and_batch_screens.dart
+          sed -i '/void _popIntoPinkHearts/,$d' lib/app_strings_and_notifications.dart
+          cat << 'EOF' >> lib/app_strings_and_notifications.dart
+            void _popIntoPinkHearts(_BouncingBuddy buddy) {
+              HapticFeedback.lightImpact();
+              setState(() {
+                _bursts.add(_HeartBurst(cx: buddy.x + 16, cy: buddy.y + 16));
+                _buddies.removeWhere((b) => b.id == buddy.id);
+              });
+              if (_buddies.isEmpty) {
+                Future.delayed(const Duration(seconds: 18), () {
+                  if (mounted && widget.active && _buddies.isEmpty) _spawnBuddy();
+                });
+              }
+            }
+
+            @override
+            void dispose() {
+              _deactivate();
+              _ticker.dispose();
+              super.dispose();
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              if (!widget.active || MediaQuery.disableAnimationsOf(context)) {
+                return const SizedBox.shrink();
+              }
+              return LayoutBuilder(
+                builder: (_, constraints) {
+                  _areaW = constraints.maxWidth;
+                  _areaH = constraints.maxHeight;
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      for (final b in _buddies)
+                        Positioned(
+                          left: b.x,
+                          top: b.y,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _popIntoPinkHearts(b),
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Transform(
+                                alignment: Alignment.center,
+                                transform: Matrix4.diagonal3Values(
+                                  b.vx > 0 ? -1.0 : 1.0,
+                                  1.0,
+                                  1.0,
+                                ),
+                                child: Text(b.emoji, style: const TextStyle(fontSize: 30)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      for (final burst in _bursts)
+                        ...List.generate(8, (i) {
+                          final t = (burst.age / 0.85).clamp(0.0, 1.0);
+                          final angle = (i / 8) * math.pi * 2;
+                          final dist = 12 + t * 56;
+                          final hx = burst.cx + math.cos(angle) * dist - 10;
+                          final hy = burst.cy + math.sin(angle) * dist - (t * 28) - 10;
+                          const hearts = ['💖', '🩷', '💗', '💕'];
+                          return Positioned(
+                            left: hx,
+                            top: hy,
+                            child: IgnorePointer(
+                              child: Opacity(
+                                opacity: (1.0 - t).clamp(0.0, 1.0),
+                                child: Transform.scale(
+                                  scale: 0.7 + (1.0 - t) * 0.65,
+                                  child: Text(
+                                    hearts[i % hearts.length],
+                                    style: const TextStyle(fontSize: 20),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                    ],
+                  );
+                },
+              );
+            }
+          }
+          EOF
           ls -la lib/
 
       - name: Apply Logo, UPI Queries, Notifications & Desugaring
@@ -76,4 +163,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v4.0.${{ github.run_number }}
-          name: Home Scie
+          name: Home Science with Simmee v4.0.${{ github.run_number }}
+          files: Home-Science-with-Simmee.apk
