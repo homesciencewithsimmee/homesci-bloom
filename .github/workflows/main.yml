@@ -25,7 +25,7 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Auto-Collect Most Recent Files & Logo
+      - name: Auto-Collect Most Recent Files & Apply All Fixes
         run: |
           mkdir -p /tmp/my_code/lib
           find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
@@ -40,6 +40,27 @@ jobs:
           sed -i 's/10-Unit/13-Unit/g' lib/auth_and_batch_screens.dart
           sed -i 's/Duration(seconds: 2)/Duration(minutes: 3)/g' lib/app_strings_and_notifications.dart
           sed -i 's/Duration(minutes: 2)/Duration(minutes: 3)/g' lib/app_strings_and_notifications.dart
+
+          # Make Back button on Cut-Off, Practice & Test Series tabs return to Home instead of exiting
+          python3 - << 'PYEOF'
+          p = "lib/main.dart"
+          s = open(p, encoding="utf-8").read().replace("\r\n", "\n")
+          start = "    return Scaffold(\n      appBar: AppBar(\n        backgroundColor: const Color(0xFF9C1B56),\n        foregroundColor: Colors.white,\n        elevation: 0,\n        title: Text(\n          titles[_tab],"
+          end = "            label: AppStrings.t('test_series_tab', hi),\n          ),\n        ],\n      ),\n    );"
+          if "PopScope(" not in s and start in s and end in s:
+              s = s.replace(
+                  start,
+                  "    return PopScope(\n      canPop: _tab == 0,\n      onPopInvokedWithResult: (didPop, _) {\n        if (!didPop && _tab != 0) _goTo(0);\n      },\n      child: Scaffold(\n      appBar: AppBar(\n        backgroundColor: const Color(0xFF9C1B56),\n        foregroundColor: Colors.white,\n        elevation: 0,\n        title: Text(\n          titles[_tab],",
+                  1,
+              ).replace(
+                  end,
+                  "            label: AppStrings.t('test_series_tab', hi),\n          ),\n        ],\n      ),\n    ));",
+                  1,
+              )
+              open(p, "w", encoding="utf-8").write(s)
+              print("Back-to-Home PopScope applied!")
+          PYEOF
+
           sed -i '/void _popIntoPinkHearts/,$d' lib/app_strings_and_notifications.dart
           cat << 'EOF' >> lib/app_strings_and_notifications.dart
             void _popIntoPinkHearts(_BouncingBuddy buddy) {
@@ -164,6 +185,6 @@ jobs:
       - name: Publish Direct Downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.0.${{ github.run_number }}
-          name: Home Science with Simmee v4.0.${{ github.run_number }}
+          tag_name: v4.1.${{ github.run_number }}
+          name: Home Science with Simmee v4.1.${{ github.run_number }}
           files: Home-Science-with-Simmee.apk
