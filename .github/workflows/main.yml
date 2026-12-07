@@ -28,7 +28,6 @@ jobs:
       - name: Auto-Collect Most Recent Files & Logo
         run: |
           mkdir -p /tmp/my_code/lib
-          # Always picks the most recently edited version of every .dart file!
           find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
           find . -maxdepth 10 -type f -name "pubspec.yaml" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/pubspec.yaml; done
           LOGO_FILE=$(find . -maxdepth 3 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) ! -path "./.git/*" | head -n 1)
@@ -38,6 +37,7 @@ jobs:
           rm -rf lib
           cp -r /tmp/my_code/lib ./
           cp /tmp/my_code/pubspec.yaml ./
+          sed -i 's/10-Unit/13-Unit/g' lib/auth_and_batch_screens.dart
           ls -la lib/
 
       - name: Apply Logo, UPI Queries, Notifications & Desugaring
@@ -75,6 +75,5 @@ jobs:
       - name: Publish Direct Downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.${{ github.run_number }}
-          name: Home Science with Simmee v3.0.${{ github.run_number }}
-          files: Home-Science-with-Simmee.apk
+          tag_name: v4.0.${{ github.run_number }}
+          name: Home Scie
