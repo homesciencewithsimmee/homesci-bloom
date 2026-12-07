@@ -45,7 +45,7 @@ jobs:
           # 1. Wire live GitHub JSON URL + No-Cache Fetch + Offline Caching in models_and_data.dart
           md_path = "lib/models_and_data.dart"
           md = open(md_path, encoding="utf-8").read().replace("\r\n", "\n")
-          live_url = "https://raw.githubusercontent.com/lovekliyehai-ai/homesci-bloom/main/syllabus_content.json"
+          live_url = "https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json"
           md = md.replace("static const String remoteContentUrl = '';", f"static const String remoteContentUrl = '{live_url}';")
 
           old_fetch = "      final res =\n          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {"
