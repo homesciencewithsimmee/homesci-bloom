@@ -25,7 +25,7 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Auto-Collect Most Recent Files & Apply All Fixes
+      - name: Auto-Collect Most Recent Files & Apply Live Auto-Sync
         run: |
           mkdir -p /tmp/my_code/lib
           find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
@@ -41,10 +41,55 @@ jobs:
           sed -i 's/Duration(seconds: 2)/Duration(minutes: 3)/g' lib/app_strings_and_notifications.dart
           sed -i 's/Duration(minutes: 2)/Duration(minutes: 3)/g' lib/app_strings_and_notifications.dart
 
-          # Make Back button on Cut-Off, Practice & Test Series tabs return to Home instead of exiting
           python3 - << 'PYEOF'
-          p = "lib/main.dart"
-          s = open(p, encoding="utf-8").read().replace("\r\n", "\n")
+          # 1. Wire live GitHub JSON URL + No-Cache Fetch + Offline Caching in models_and_data.dart
+          md_path = "lib/models_and_data.dart"
+          md = open(md_path, encoding="utf-8").read().replace("\r\n", "\n")
+          live_url = "https://raw.githubusercontent.com/lovekliyehai-ai/homesci-bloom/main/syllabus_content.json"
+          md = md.replace("static const String remoteContentUrl = '';", f"static const String remoteContentUrl = '{live_url}';")
+
+          old_fetch = "      final res =\n          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {"
+          new_fetch = "      final freshUrl = '$url?v=${DateTime.now().millisecondsSinceEpoch}';\n      final res = await http.get(Uri.parse(freshUrl), headers: const {'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {\n        final prefs = await SharedPreferences.getInstance();\n        await prefs.setString('bloom_cached_cloud_json', res.body);"
+          if old_fetch in md:
+              md = md.replace(old_fetch, new_fetch, 1)
+
+          old_load_end = "    await prefs.setString(_lastDateKey, today);"
+          new_load_end = """    await prefs.setString(_lastDateKey, today);
+              final cachedJson = prefs.getString('bloom_cached_cloud_json');
+              if (cachedJson != null && cachedJson.isNotEmpty) {
+                try {
+                  final decoded = await compute(_decodeJsonInBackground, cachedJson);
+                  final updated = <String, SubTopic>{};
+                  for (final item in (decoded['subTopics'] as List? ?? [])) {
+                    final st = SubTopic.fromJson(item);
+                    updated[st.id] = st;
+                  }
+                  if (updated.isNotEmpty) {
+                    _units = _units.map((u) => SyllabusUnit(
+                      unitNumber: u.unitNumber, romanNumeral: u.romanNumeral,
+                      title: u.title, titleHi: u.titleHi, shortTitle: u.shortTitle,
+                      icon: u.icon, color: u.color,
+                      subTopics: u.subTopics.map((s) => updated[s.id] ?? s).toList(),
+                    )).toList();
+                  }
+                } catch (_) {}
+              }"""
+          if "bloom_cached_cloud_json" not in md and old_load_end in md:
+              md = md.replace(old_load_end, new_load_end, 1)
+          open(md_path, "w", encoding="utf-8").write(md)
+
+          # 2. No-Cache Fetch for Premium Test Series in premium_store.dart
+          ps_path = "lib/premium_store.dart"
+          ps = open(ps_path, encoding="utf-8").read().replace("\r\n", "\n")
+          ps = ps.replace(
+              "await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));",
+              "await http.get(Uri.parse('$url?v=${DateTime.now().millisecondsSinceEpoch}'), headers: const {'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 12));"
+          )
+          open(ps_path, "w", encoding="utf-8").write(ps)
+
+          # 3. Back-to-Home PopScope + Auto-Sync on App Resume in main.dart
+          mp = "lib/main.dart"
+          s = open(mp, encoding="utf-8").read().replace("\r\n", "\n")
           start = "    return Scaffold(\n      appBar: AppBar(\n        backgroundColor: const Color(0xFF9C1B56),\n        foregroundColor: Colors.white,\n        elevation: 0,\n        title: Text(\n          titles[_tab],"
           end = "            label: AppStrings.t('test_series_tab', hi),\n          ),\n        ],\n      ),\n    );"
           if "PopScope(" not in s and start in s and end in s:
@@ -57,8 +102,12 @@ jobs:
                   "            label: AppStrings.t('test_series_tab', hi),\n          ),\n        ],\n      ),\n    ));",
                   1,
               )
-              open(p, "w", encoding="utf-8").write(s)
-              print("Back-to-Home PopScope applied!")
+          old_life = "    if (state == AppLifecycleState.paused) {\n      final hi = SessionScope.of(context).isHindi;\n      MotivationNotificationService.scheduleDailyQuotes(isHindi: hi);\n    }"
+          new_life = old_life + "\n    if (state == AppLifecycleState.resumed) {\n      AppScope.of(context).syncFromCloud();\n      BillingScope.of(context).syncPacksFromCloud();\n    }"
+          if "AppLifecycleState.resumed" not in s and old_life in s:
+              s = s.replace(old_life, new_life, 1)
+          open(mp, "w", encoding="utf-8").write(s)
+          print("Live Auto-Sync, Offline Cache & Back-to-Home applied!")
           PYEOF
 
           sed -i '/void _popIntoPinkHearts/,$d' lib/app_strings_and_notifications.dart
@@ -185,6 +234,6 @@ jobs:
       - name: Publish Direct Downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.1.${{ github.run_number }}
-          name: Home Science with Simmee v4.1.${{ github.run_number }}
+          tag_name: v4.2.${{ github.run_number }}
+          name: Home Science with Simmee v4.2.${{ github.run_number }}
           files: Home-Science-with-Simmee.apk
