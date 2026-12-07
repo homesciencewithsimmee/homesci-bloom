@@ -31,6 +31,19 @@ jobs:
         with:
           channel: 'stable'
 
+      - name: Preserve Consistent Signing Key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: simmee-signing-key-v1
+
+      - name: Create Keystore Once If Missing
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Home Science with Simmee,O=Simmee,C=IN"
+          fi
+
       - name: Auto-Collect Most Recent Files & Apply Live Auto-Sync
         run: |
           mkdir -p /tmp/my_code/lib
@@ -229,12 +242,12 @@ jobs:
       - name: Build Release APK
         run: |
           flutter pub get
-          flutter build apk --release
+          flutter build apk --release --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk
 
       - name: Publish Direct Downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.3.${{ github.run_number }}
-          name: Home Science with Simmee v4.3.${{ github.run_number }}
+          tag_name: v4.4.${{ github.run_number }}
+          name: Home Science with Simmee v4.4.${{ github.run_number }}
           files: Home-Science-with-Simmee.apk
