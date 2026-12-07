@@ -1,0 +1,81 @@
+name: Build Simmee Teacher Admin APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'lib/teacher_admin_app.dart'
+      - 'lib/syllabus_data.dart'
+      - '.github/workflows/build_teacher_apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-teacher-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Collect Code & Logo
+        run: |
+          mkdir -p /tmp/my_code/lib
+          find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
+          find . -maxdepth 10 -type f -name "pubspec.yaml" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/pubspec.yaml; done
+          LOGO_FILE=$(find . -maxdepth 3 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) ! -path "./.git/*" | head -n 1)
+          [ -n "$LOGO_FILE" ] && cp "$LOGO_FILE" /tmp/my_code/raw_logo
+          rm -rf lib Lib
+          flutter create . --project-name homesci_bloom_net --org com.homescibloom --platforms=android
+          rm -rf lib
+          cp -r /tmp/my_code/lib ./
+          cp /tmp/my_code/pubspec.yaml ./
+
+      - name: Configure Separate Teacher App ID, Name & Logo
+        run: |
+          if [ -f "/tmp/my_code/raw_logo" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            convert /tmp/my_code/raw_logo -resize 48x48! android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+            convert /tmp/my_code/raw_logo -resize 72x72! android/app/src/main/res/mipmap-hdpi/ic_launcher.png
+            convert /tmp/my_code/raw_logo -resize 96x96! android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+            convert /tmp/my_code/raw_logo -resize 144x144! android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+            convert /tmp/my_code/raw_logo -resize 192x192! android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          fi
+
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's|android:label="[^"]*"|android:label="Simmee Teacher"|' "$MANIFEST"
+          grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$MANIFEST"
+
+          # Unique App ID so Teacher App & Student App install side-by-side on your phone!
+          if [ -f "android/app/build.gradle.kts" ]; then
+            sed -i 's|com.homescibloom.homesci_bloom_net|com.homescibloom.teacheradmin|g' android/app/build.gradle.kts
+            printf '\nandroid {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> android/app/build.gradle.kts
+          elif [ -f "android/app/build.gradle" ]; then
+            sed -i 's|com.homescibloom.homesci_bloom_net|com.homescibloom.teacheradmin|g' android/app/build.gradle
+            printf '\nandroid {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> android/app/build.gradle
+          fi
+
+      - name: Build Teacher Admin Release APK
+        run: |
+          flutter pub get
+          flutter build apk --release -t lib/teacher_admin_app.dart
+          cp build/app/outputs/flutter-apk/app-release.apk Simmee-Teacher-Admin.apk
+
+      - name: Publish Teacher Admin APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: teacher-v1.0.${{ github.run_number }}
+          name: Simmee Teacher Admin APK v1.0.${{ github.run_number }}
+          files: Simmee-Teacher-Admin.apk
