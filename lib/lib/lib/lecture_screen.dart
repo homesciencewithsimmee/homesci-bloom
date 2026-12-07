@@ -23,11 +23,26 @@ class LecturePlayerScreen extends StatefulWidget {
 }
 
 class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
-  late final YoutubePlayerController _ytController;
+  YoutubePlayerController? _ytController;
   int _activeVideoIndex = 0;
   bool _celebrate = false;
   bool _hasVideoError = false;
   bool _isFullScreenStudy = false;
+
+  bool _hasUploadedVideo(int index) {
+    if (widget.subTopic.videos.isEmpty ||
+        index >= widget.subTopic.videos.length) {
+      return false;
+    }
+    final id = widget.subTopic.videos[index].youtubeVideoId.trim();
+    if (id.isEmpty) return false;
+    // Sample placeholder IDs on other topics show "Upcoming" until you upload your real YouTube video!
+    if (widget.subTopic.id != 'u1_s1' &&
+        (id == 'kKKM8Y-u7ds' || id == 'i7idZfS8t8w')) {
+      return false;
+    }
+    return true;
+  }
 
   @override
   void initState() {
@@ -35,8 +50,14 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppScope.of(context).setLastSubTopic(widget.subTopic.id);
     });
+    if (_hasUploadedVideo(0)) {
+      _initController(widget.subTopic.videos.first.youtubeVideoId);
+    }
+  }
+
+  void _initController(String videoId) {
     _ytController = YoutubePlayerController.fromVideoId(
-      videoId: widget.subTopic.videos.first.youtubeVideoId,
+      videoId: videoId,
       autoPlay: false,
       params: const YoutubePlayerParams(mute: false),
       onLoadError: (_) {
@@ -51,14 +72,20 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
       _activeVideoIndex = index;
       _hasVideoError = false;
     });
-    _ytController.loadVideoById(
-      videoId: widget.subTopic.videos[index].youtubeVideoId,
-    );
+    if (_hasUploadedVideo(index)) {
+      final id = widget.subTopic.videos[index].youtubeVideoId;
+      if (_ytController == null) {
+        _initController(id);
+      } else {
+        _ytController!.loadVideoById(videoId: id);
+      }
+    }
   }
 
   void _reloadCurrentVideo() {
+    if (!_hasUploadedVideo(_activeVideoIndex)) return;
     setState(() => _hasVideoError = false);
-    _ytController.loadVideoById(
+    _ytController?.loadVideoById(
       videoId: widget.subTopic.videos[_activeVideoIndex].youtubeVideoId,
     );
   }
@@ -92,7 +119,9 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              hi ? 'सिम्मी मैम से संदेह पूछें 🌸' : 'Ask Simmee Ma\'am a Doubt 🌸',
+              hi
+                  ? 'सिम्मी मैम से संदेह पूछें 🌸'
+                  : 'Ask Simmee Ma\'am a Doubt 🌸',
               style: const TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.bold,
@@ -156,8 +185,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
 
   @override
   void dispose() {
-    // Stops video only when leaving subtopic / pressing Back / returning Home
-    _ytController.close();
+    _ytController?.close();
     super.dispose();
   }
 
@@ -167,30 +195,44 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
     final hi = SessionScope.of(context).isHindi;
     final isDone = app.isCompleted(widget.subTopic.id);
     final isSaved = app.isBookmarked(widget.subTopic.id);
-    final activeVideo = widget.subTopic.videos[_activeVideoIndex];
+    final hasVideo = _hasUploadedVideo(_activeVideoIndex);
+    final activeTitle = widget.subTopic.videos.isNotEmpty
+        ? widget.subTopic.videos[_activeVideoIndex].title
+        : widget.subTopic.titleFor(hi);
 
-    // Kept mounted in one single widget so video NEVER reloads or pauses in Full-Screen Study Mode!
-    final videoWidget = _hasVideoError
-        ? Container(
-            color: const Color(0xFF2D1628),
-            alignment: Alignment.center,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.wifi_off_rounded,
-                  color: Colors.pinkAccent,
-                  size: 28,
-                ),
-                const SizedBox(height: 6),
-                FilledButton.tonal(
-                  onPressed: _reloadCurrentVideo,
-                  child: const Text('Reload Video'),
-                ),
-              ],
-            ),
+    // Exact natural 16:9 height of FeminineVideoFrame so all 4 sides of border show cleanly & ads fit properly!
+    final screenW = MediaQuery.of(context).size.width;
+    final exactVideoFrameH = ((screenW - 32) * 9 / 16) + 54;
+
+    final Widget videoOrUpcoming = !hasVideo
+        ? UpcomingLectureAnimation(
+            isHindi: hi,
+            topicTitle: widget.subTopic.titleFor(hi),
           )
-        : YoutubePlayer(controller: _ytController, aspectRatio: 16 / 9);
+        : (_hasVideoError
+            ? Container(
+                color: const Color(0xFF2D1628),
+                alignment: Alignment.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.wifi_off_rounded,
+                      color: Colors.pinkAccent,
+                      size: 28,
+                    ),
+                    const SizedBox(height: 6),
+                    FilledButton.tonal(
+                      onPressed: _reloadCurrentVideo,
+                      child: const Text('Reload Video'),
+                    ),
+                  ],
+                ),
+              )
+            : YoutubePlayer(
+                controller: _ytController!,
+                aspectRatio: 16 / 9,
+              ));
 
     return DefaultTabController(
       length: 3,
@@ -244,156 +286,144 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                 ),
               ],
             ),
-            body: LayoutBuilder(
-              builder: (context, constraints) {
-                final totalH = constraints.maxHeight;
-                // Exact 30% video player height (plenty of space for YouTube ads!) & 70% study area
-                final videoAreaH = (totalH * 0.30).clamp(185.0, 260.0);
+            body: Stack(
+              children: [
+                // 1. Video Player in complete 4-sided Rose-Gold Frame (stays alive when Full-Screen Study covers it!)
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: FeminineVideoFrame(
+                    player: videoOrUpcoming,
+                    unitBadge:
+                        '${widget.unit.romanNumeral} • ${widget.subTopic.code}',
+                    accentColor: widget.unit.color,
+                    onRetry: hasVideo ? _reloadCurrentVideo : null,
+                  ),
+                ),
 
-                return Stack(
-                  children: [
-                    // 1. Video Player stays mounted at top so audio/video keeps playing smoothly in Full-Screen Study!
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: videoAreaH,
-                      child: FeminineVideoFrame(
-                        player: SizedBox.expand(child: videoWidget),
-                        videoTitle: activeVideo.title,
-                        videoId: activeVideo.youtubeVideoId,
-                        unitBadge:
-                            '${widget.unit.romanNumeral} • ${widget.subTopic.code}',
-                        accentColor: widget.unit.color,
-                        onRetry: _reloadCurrentVideo,
-                      ),
-                    ),
-
-                    // 2. Study Content Panel (70% normally, 100% in Full-Screen Study Mode!)
-                    AnimatedPositioned(
-                      duration: const Duration(milliseconds: 260),
-                      curve: Curves.easeOutCubic,
-                      top: _isFullScreenStudy ? 0 : videoAreaH,
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: Material(
-                        color: const Color(0xFFFDF7FA),
-                        child: Column(
-                          children: [
-                            // Compact multi-video switcher & Done button (hidden in Full-Screen for maximum space!)
-                            if (!_isFullScreenStudy)
-                              Container(
-                                color: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 5,
-                                ),
-                                child: Row(
-                                  children: [
-                                    if (widget.subTopic.videos.length > 1)
-                                      Expanded(
-                                        child: SizedBox(
-                                          height: 32,
-                                          child: ListView.separated(
-                                            scrollDirection: Axis.horizontal,
-                                            itemCount:
-                                                widget.subTopic.videos.length,
-                                            separatorBuilder: (_, __) =>
-                                                const SizedBox(width: 6),
-                                            itemBuilder: (_, idx) {
-                                              final sel =
-                                                  idx == _activeVideoIndex;
-                                              return ChoiceChip(
-                                                label: Text(
-                                                  'Part ${idx + 1}',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: sel
-                                                        ? Colors.white
-                                                        : const Color(0xFF3A1C33),
-                                                  ),
-                                                ),
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                                selected: sel,
-                                                selectedColor:
-                                                    widget.unit.color,
-                                                onSelected: (_) =>
-                                                    _switchVideo(idx),
-                                              );
-                                            },
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      Expanded(
-                                        child: Text(
-                                          activeVideo.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ),
-                                    const SizedBox(width: 6),
-                                    FilledButton.icon(
-                                      onPressed: () {
-                                        if (!isDone) {
-                                          setState(() => _celebrate = true);
-                                        }
-                                        app.toggleComplete(widget.subTopic.id);
-                                      },
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: isDone
-                                            ? const Color(0xFF2E7D32)
-                                            : widget.unit.color,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 4,
-                                        ),
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                      icon: Icon(
-                                        isDone
-                                            ? Icons.check_circle_rounded
-                                            : Icons.auto_awesome_rounded,
-                                        size: 14,
-                                      ),
-                                      label: Text(
-                                        isDone ? 'Done' : 'Complete',
-                                        style: const TextStyle(fontSize: 11.5),
+                // 2. Study Content Panel (slides smoothly to 100% Full Screen while video keeps playing!)
+                AnimatedPadding(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  padding: EdgeInsets.only(
+                    top: _isFullScreenStudy ? 0 : exactVideoFrameH,
+                  ),
+                  child: Material(
+                    color: const Color(0xFFFDF7FA),
+                    child: Column(
+                      children: [
+                        if (!_isFullScreenStudy)
+                          Container(
+                            color: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              children: [
+                                if (hasVideo &&
+                                    widget.subTopic.videos.length > 1)
+                                  Expanded(
+                                    child: SizedBox(
+                                      height: 32,
+                                      child: ListView.separated(
+                                        scrollDirection: Axis.horizontal,
+                                        itemCount:
+                                            widget.subTopic.videos.length,
+                                        separatorBuilder: (_, __) =>
+                                            const SizedBox(width: 6),
+                                        itemBuilder: (_, idx) {
+                                          final sel = idx == _activeVideoIndex;
+                                          return ChoiceChip(
+                                            label: Text(
+                                              'Part ${idx + 1}',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: sel
+                                                    ? Colors.white
+                                                    : const Color(0xFF3A1C33),
+                                              ),
+                                            ),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            selected: sel,
+                                            selectedColor: widget.unit.color,
+                                            onSelected: (_) =>
+                                                _switchVideo(idx),
+                                          );
+                                        },
                                       ),
                                     ),
-                                  ],
+                                  )
+                                else
+                                  Expanded(
+                                    child: Text(
+                                      activeTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(width: 6),
+                                FilledButton.icon(
+                                  onPressed: () {
+                                    if (!isDone) {
+                                      setState(() => _celebrate = true);
+                                    }
+                                    app.toggleComplete(widget.subTopic.id);
+                                  },
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: isDone
+                                        ? const Color(0xFF2E7D32)
+                                        : widget.unit.color,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  icon: Icon(
+                                    isDone
+                                        ? Icons.check_circle_rounded
+                                        : Icons.auto_awesome_rounded,
+                                    size: 14,
+                                  ),
+                                  label: Text(
+                                    isDone ? 'Done' : 'Complete',
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
                                 ),
-                              ),
-
-                            // 3 Clean Tabs: Notes | PYQs | Mock
-                            Container(
-                              color: Colors.white,
-                              child: TabBar(
-                                labelColor: widget.unit.color,
-                                unselectedLabelColor: Colors.grey.shade600,
-                                indicatorColor: widget.unit.color,
-                                indicatorWeight: 3,
-                                labelStyle: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                                tabs: [
-                                  Tab(text: AppStrings.t('notes', hi)),
-                                  Tab(text: AppStrings.t('pyqs', hi)),
-                                  Tab(text: AppStrings.t('mock', hi)),
-                                ],
-                              ),
+                              ],
                             ),
+                          ),
 
-                            // Tab Views
-                            Expanded(
-                              child: TabBarView(
+                        // 3 Tabs: Notes | PYQs | Mock
+                        Container(
+                          color: Colors.white,
+                          child: TabBar(
+                            labelColor: widget.unit.color,
+                            unselectedLabelColor: Colors.grey.shade600,
+                            indicatorColor: widget.unit.color,
+                            indicatorWeight: 3,
+                            labelStyle: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            tabs: [
+                              Tab(text: AppStrings.t('notes', hi)),
+                              Tab(text: AppStrings.t('pyqs', hi)),
+                              Tab(text: AppStrings.t('mock', hi)),
+                            ],
+                          ),
+                        ),
+
+                        // Study Area + Bouncing Colorful Fishes & Emojis (Tap to Burst Pink Hearts!)
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              TabBarView(
                                 children: [
                                   NotesTab(
                                     notesEn: widget.subTopic.notesContent,
@@ -422,62 +452,61 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                                   ),
                                 ],
                               ),
-                            ),
+                              // Bouncing Fishes & Cute Emojis inside Notes, PYQs & Mock!
+                              const Positioned.fill(
+                                child: CuteStudyBuddyOverlay(active: true),
+                              ),
+                            ],
+                          ),
+                        ),
 
-                            // Fixed Bottom "Ask a Doubt" Bar (Exactly as requested!)
-                            SafeArea(
-                              top: false,
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 7,
-                                ),
-                                decoration: const BoxDecoration(
-                                  color: Colors.white,
-                                  border: Border(
-                                    top: BorderSide(color: Color(0xFFF3D1E0)),
+                        // Fixed Bottom "Ask a Doubt" Bar
+                        SafeArea(
+                          top: false,
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 7,
+                            ),
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              border: Border(
+                                top: BorderSide(color: Color(0xFFF3D1E0)),
+                              ),
+                            ),
+                            child: SizedBox(
+                              height: 38,
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: widget.unit.color,
+                                  side: BorderSide(color: widget.unit.color),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
                                   ),
                                 ),
-                                child: SizedBox(
-                                  height: 38,
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: widget.unit.color,
-                                      side: BorderSide(color: widget.unit.color),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                    onPressed: () => _openAskDoubtSheet(hi),
-                                    icon: const Icon(
-                                      Icons.question_answer_rounded,
-                                      size: 17,
-                                    ),
-                                    label: Text(
-                                      AppStrings.t('ask_doubt', hi),
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13,
-                                      ),
-                                    ),
+                                onPressed: () => _openAskDoubtSheet(hi),
+                                icon: const Icon(
+                                  Icons.question_answer_rounded,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  AppStrings.t('ask_doubt', hi),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
                                   ),
                                 ),
                               ),
                             ),
-                          ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                );
-              },
+                  ),
+                ),
+              ],
             ),
-          ),
-
-          // Cute Moving Unicorns & Emojis Every 3 Minutes in Full-Screen Study Mode!
-          Positioned.fill(
-            child: CuteStudyBuddyOverlay(active: _isFullScreenStudy),
           ),
 
           if (_celebrate)
@@ -493,10 +522,6 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
     );
   }
 }
-
-// ==========================================
-// REUSABLE CONTENT TOOLBAR (EN/HINDI SWITCH + FULL SCREEN BUTTON)
-// ==========================================
 
 class _ContentTopBar extends StatelessWidget {
   final bool localHi;
@@ -523,7 +548,6 @@ class _ContentTopBar extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Individual English / Hindi Switcher!
           Row(
             children: [
               InkWell(
@@ -540,8 +564,11 @@ class _ContentTopBar extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.translate_rounded,
-                          size: 14, color: accentColor),
+                      Icon(
+                        Icons.translate_rounded,
+                        size: 14,
+                        color: accentColor,
+                      ),
                       const SizedBox(width: 5),
                       Text(
                         localHi ? 'हिंदी → EN' : 'EN → हिंदी',
@@ -608,10 +635,6 @@ class _ContentTopBar extends StatelessWidget {
     );
   }
 }
-
-// ==========================================
-// TAB 1: NOTES TAB (NO PEARL/BLUSH/SEPIA — MAXIMUM READING SPACE!)
-// ==========================================
 
 class NotesTab extends StatefulWidget {
   final String notesEn;
@@ -692,10 +715,6 @@ class _NotesTabState extends State<NotesTab>
     );
   }
 }
-
-// ==========================================
-// BILINGUAL NTA QUESTION HEADER
-// ==========================================
 
 class NtaQuestionHeader extends StatelessWidget {
   final QuizQuestion q;
@@ -815,10 +834,6 @@ class NtaQuestionHeader extends StatelessWidget {
     );
   }
 }
-
-// ==========================================
-// TAB 2: PYQ TAB (BILINGUAL SWITCH + FULL SCREEN)
-// ==========================================
 
 class PyqTab extends StatefulWidget {
   final List<QuizQuestion> questions;
@@ -1063,10 +1078,6 @@ class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
     );
   }
 }
-
-// ==========================================
-// TAB 3: MOCK TEST TAB (BILINGUAL SWITCH + FULL SCREEN + ZERO-REBUILD TIMER)
-// ==========================================
 
 class PracticeMockTab extends StatefulWidget {
   final List<QuizQuestion> questions;
@@ -1470,7 +1481,6 @@ class _PracticeMockTabState extends State<PracticeMockTab>
 
 class StandaloneUnitMockScreen extends StatelessWidget {
   final SyllabusUnit unit;
-
   const StandaloneUnitMockScreen({super.key, required this.unit});
 
   @override
