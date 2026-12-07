@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
@@ -548,7 +548,7 @@ class _BouncingBuddy {
 
 class _HeartBurst {
   final double cx, cy;
-  double age = 0.0; // 0.0 -> 0.85 sec
+  double age = 0.0;
   _HeartBurst({required this.cx, required this.cy});
 }
 
@@ -597,13 +597,11 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
 
   void _activate() {
     _deactivate();
-    // Spawn 2 initial colorful fish/emojis right away so screen feels alive!
     Future.delayed(const Duration(seconds: 2), () {
       if (!mounted || !widget.active) return;
       _spawnBuddy();
       _spawnBuddy();
     });
-    // Add a fresh buddy every 2 minutes (max 4 bouncing at once for clean 60 FPS!)
     _spawnTimer = Timer.periodic(const Duration(minutes: 2), (_) {
       if (mounted && widget.active && _buddies.length < 4) {
         _spawnBuddy();
@@ -652,7 +650,6 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
     final maxX = math.max(40.0, _areaW - 44);
     final maxY = math.max(40.0, _areaH - 44);
 
-    // Bounce inside screen edges & corners — NEVER leave the screen!
     for (final b in _buddies) {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
@@ -674,7 +671,6 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
       }
     }
 
-    // Update Pink Heart Bursts
     for (final h in _bursts) {
       h.age += dt;
     }
@@ -683,97 +679,4 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
     setState(() {});
   }
 
-  void _popIntoPinkHearts(_BouncingBuddy buddy) {
-    HapticFeedback.lightImpact();
-    setState(() {
-      _bursts.add(_HeartBurst(cx: buddy.x + 16, cy: buddy.y + 16));
-      _buddies.removeWhere((b) => b.id == buddy.id);
-    });
-    // If all popped, gently spawn a new colorful friend in 18 seconds!
-    if (_buddies.isEmpty) {
-      Future.delayed(const Duration(seconds: 18), () {
-        if (mounted && widget.active && _buddies.isEmpty) _spawnBuddy();
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _deactivate();
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.active || MediaQuery.disableAnimationsOf(context)) {
-      return const SizedBox.shrink();
-    }
-
-    return LayoutBuilder(
-      builder: (_, constraints) {
-        _areaW = constraints.maxWidth;
-        _areaH = constraints.maxHeight;
-
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            // Bouncing Colorful Fishes & Emojis (Tap to pop into pink hearts!)
-            for (final b in _buddies)
-              Positioned(
-                left: b.x,
-                top: b.y,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _popIntoPinkHearts(b),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Transform(
-                      alignment: Alignment.center,
-                      // Faces swimming direction naturally!
-                      transform: Matrix4.diagonal3Values(
-                        b.vx > 0 ? -1.0 : 1.0,
-                        1.0,
-                        1.0,
-                      ),
-                      child: Text(
-                        b.emoji,
-                        style: const TextStyle(fontSize: 30),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-            // Pink Heart Bursts 💖🩷💗 when user touches any emoji/fish!
-            for (final burst in _bursts)
-              ...List.generate(8, (i) {
-                final t = (burst.age / 0.85).clamp(0.0, 1.0);
-                final angle = (i / 8) * math.pi * 2;
-                final dist = 12 + t * 56;
-                final hx = burst.cx + math.cos(angle) * dist - 10;
-                final hy = burst.cy + math.sin(angle) * dist - (t * 28) - 10;
-                const hearts = ['💖', '🩷', '💗', '💕'];
-                return Positioned(
-                  left: hx,
-                  top: hy,
-                  child: IgnorePointer(
-                    child: Opacity(
-                      opacity: (1.0 - t).clamp(0.0, 1.0),
-                      child: Transform.scale(
-                        scale: 0.7 + (1.0 - t) * 0.65,
-                        child: Text(
-                          hearts[i % hearts.length],
-                          style: const TextStyle(fontSize: 20),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }),
-          ],
-        );
-      },
-    );
-  }
-}
+  void _popIntoPinkHearts(_Bounc
