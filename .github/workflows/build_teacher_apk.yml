@@ -42,7 +42,7 @@ jobs:
           cp -r /tmp/my_code/lib ./
           cp /tmp/my_code/pubspec.yaml ./
 
-      - name: Configure Separate Teacher App ID, Name & Logo
+      - name: Configure Separate Teacher App ID (Crash-Free) & Logo
         run: |
           if [ -f "/tmp/my_code/raw_logo" ]; then
             sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
@@ -58,12 +58,12 @@ jobs:
           sed -i 's|android:label="[^"]*"|android:label="Simmee Teacher"|' "$MANIFEST"
           grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$MANIFEST"
 
-          # Unique App ID so Teacher App & Student App install side-by-side on your phone!
+          # Change ONLY applicationId (keep namespace intact so MainActivity never crashes!)
           if [ -f "android/app/build.gradle.kts" ]; then
-            sed -i 's|com.homescibloom.homesci_bloom_net|com.homescibloom.teacheradmin|g' android/app/build.gradle.kts
+            sed -i 's|applicationId = "com.homescibloom.homesci_bloom_net"|applicationId = "com.homescibloom.teacheradmin"|' android/app/build.gradle.kts
             printf '\nandroid {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> android/app/build.gradle.kts
           elif [ -f "android/app/build.gradle" ]; then
-            sed -i 's|com.homescibloom.homesci_bloom_net|com.homescibloom.teacheradmin|g' android/app/build.gradle
+            sed -i 's|applicationId "com.homescibloom.homesci_bloom_net"|applicationId "com.homescibloom.teacheradmin"|' android/app/build.gradle
             printf '\nandroid {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> android/app/build.gradle
           fi
 
@@ -76,6 +76,6 @@ jobs:
       - name: Publish Teacher Admin APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: teacher-v1.0.${{ github.run_number }}
-          name: Simmee Teacher Admin APK v1.0.${{ github.run_number }}
+          tag_name: teacher-v1.1.${{ github.run_number }}
+          name: Simmee Teacher Admin APK v1.1.${{ github.run_number }}
           files: Simmee-Teacher-Admin.apk
