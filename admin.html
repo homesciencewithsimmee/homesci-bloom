@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Home Science with Simmee — Teacher Admin</title>
+<script src="admin_syllabus.js"></script>
+<style>
+  :root{--r:#C2185B;--p:#880E4F;--l:#7E57C2;--bg:#FDF7FA;--bd:#F3D1E0;}
+  *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;}
+  body{margin:0;background:var(--bg);color:#2D1B2A;padding-bottom:60px;}
+  header{background:linear-gradient(135deg,#9C1B56,#7E57C2);color:#fff;padding:14px 16px;}
+  header h1{margin:0;font-size:18px;}
+  header p{margin:3px 0 10px;font-size:12px;opacity:.9;}
+  .row{display:flex;gap:8px;flex-wrap:wrap;}
+  .btn{border:none;padding:9px 13px;border-radius:10px;font-weight:700;font-size:12.5px;cursor:pointer;}
+  .b-p{background:var(--r);color:#fff;}
+  .b-g{background:#FFD54F;color:#3E2723;}
+  .b-l{background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.35);}
+  .b-s{background:#FCE4EC;color:var(--p);}
+  .b-d{background:#FFEBEE;color:#C62828;padding:4px 9px;font-size:11.5px;}
+  .wrap{max-width:960px;margin:14px auto;padding:0 12px;}
+  .card{background:#fff;border:1px solid var(--bd);border-radius:16px;padding:14px;margin-bottom:14px;}
+  h2{margin:0 0 10px;font-size:15px;color:var(--p);}
+  label{display:block;font-size:12px;font-weight:700;margin:8px 0 4px;color:#5A2A48;}
+  input,select,textarea{width:100%;padding:9px 10px;border:1.5px solid #E8C5D6;border-radius:10px;font-size:13.5px;background:#FFFCFE;}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  @media(max-width:700px){.g2{grid-template-columns:1fr;}}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;}
+  .tb{padding:8px 12px;border-radius:11px;border:1.5px solid var(--bd);background:#fff;font-weight:700;font-size:12.5px;color:#5A2A48;cursor:pointer;}
+  .tb.on{background:var(--r);color:#fff;border-color:var(--r);}
+  .pan{display:none;}.pan.on{display:block;}
+  .bar{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0;}
+  .bar button{background:#F3E5F5;color:#4A148C;border:1px solid #CE93D8;padding:5px 8px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer;}
+  .prev{border:1.5px dashed #CE93D8;background:#FFF9FB;border-radius:12px;padding:12px;min-height:140px;max-height:260px;overflow:auto;margin-top:8px;}
+  .item{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;background:#FFF9FB;border:1px solid var(--bd);border-radius:11px;padding:10px;margin-top:8px;font-size:13px;}
+  .tag{display:inline-block;padding:2px 7px;border-radius:12px;font-size:10.5px;font-weight:700;background:#FCE4EC;color:var(--p);margin-right:4px;}
+  .toast{position:fixed;bottom:16px;right:16px;background:#4A148C;color:#fff;padding:10px 15px;border-radius:11px;display:none;font-weight:700;font-size:13px;z-index:99;}
+</style>
+</head>
+<body>
+<header>
+  <h1>🌸 Home Science with Simmee — Teacher Panel</h1>
+  <p>13 Units • 59 Topics • English & Hindi Notes, Videos, PYQs, Mocks & Premium Series</p>
+  <div class="row">
+    <button class="btn b-l" onclick="loadLive()">☁️ Load Live</button>
+    <label class="btn b-l" style="margin:0;">📂 Load JSON<input type="file" accept=".json" style="display:none" onchange="impFile(event)"/></label>
+    <button class="btn b-g" onclick="dlJson()">⬇️ Download JSON</button>
+    <button class="btn b-l" onclick="copyJson()">📋 Copy JSON</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <h2>1. Select Unit & Topic</h2>
+    <div class="g2">
+      <div><label>Unit (01 – 13)</label><select id="uSel" onchange="fillSubs()"></select></div>
+      <div><label>Topic</label><select id="sSel" onchange="loadSub()"></select></div>
+    </div>
+    <p id="stats" style="margin:10px 0 0;font-size:12px;color:var(--p);font-weight:700;"></p>
+  </div>
+
+  <div class="tabs">
+    <button class="tb on" onclick="goTab('vid',this)">🎬 Videos</button>
+    <button class="tb" onclick="goTab('not',this)">📄 Notes (EN/हिं)</button>
+    <button class="tb" onclick="goTab('qst',this)">📝 PYQ & Mock</button>
+    <button class="tb" onclick="goTab('prm',this)">💎 Premium</button>
+  </div>
+
+  <!-- VIDEOS -->
+  <div id="p-vid" class="pan on card">
+    <h2>Add YouTube Lecture Video</h2>
+    <div class="g2">
+      <div><label>Video Title</label><input id="vT" placeholder="Part 1: Concept & Tricks"/></div>
+      <div><label>Paste Full YouTube Link (or ID)</label><input id="vU" placeholder="https://youtu.be/..."/></div>
+    </div>
+    <label>Duration (e.g., 18:30)</label><input id="vD" placeholder="18:30"/>
+    <button class="btn b-p" style="margin-top:10px;" onclick="addVid()">+ Add Video</button>
+    <div id="vList"></div>
+  </div>
+
+  <!-- NOTES -->
+  <div id="p-not" class="pan card">
+    <h2>Interactive Notes (English & हिंदी)</h2>
+    <div class="row" style="margin-bottom:8px;">
+      <button id="nEnBtn" class="btn b-p" onclick="setNLang('en')">English Notes</button>
+      <button id="nHiBtn" class="btn b-s" onclick="setNLang('hi')">हिंदी Notes</button>
+      <label class="btn b-s" style="margin:0;">📂 Upload .html<input type="file" accept=".html,.htm" style="display:none" onchange="upNoteHtml(event)"/></label>
+    </div>
+    <div class="bar">
+      <button onclick="ins('<h3 style=&quot;color:#880E4F;&quot;>Heading</h3>\n')">+ Heading</button>
+      <button onclick="ins('<ul>\n  <li><strong>Point 1:</strong> Text</li>\n  <li><strong>Point 2:</strong> Text</li>\n</ul>\n')">+ Bullets</button>
+      <button onclick="ins('<div style=&quot;background:#FFF0F5;border-left:4px solid #C2185B;padding:10px;border-radius:10px;margin:8px 0;&quot;><strong>Exam Tip:</strong> Key point</div>\n')">+ Pink Tip</button>
+      <button onclick="ins('<details style=&quot;background:#F3E5F5;padding:10px;border-radius:10px;margin:8px 0;&quot;><summary style=&quot;font-weight:bold;color:#4A148C;&quot;>Tap for Trick</summary><p>Shortcut here</p></details>\n')">+ Trick Box</button>
+      <button onclick="ins('<table border=&quot;1&quot; cellpadding=&quot;7&quot; style=&quot;border-collapse:collapse;width:100%;border-color:#F8BBD0;&quot;><tr style=&quot;background:#FCE4EC;&quot;><th>Term</th><th>Fact</th></tr><tr><td>Item 1</td><td>Detail 1</td></tr></table>\n')">+ Table</button>
+      <button onclick="ins('<strong>Bold Text</strong>')">+ Bold</button>
+    </div>
+    <textarea id="nEd" rows="8" oninput="saveNote()" placeholder="Write or style notes here (auto-saves)..."></textarea>
+    <label>Live Student Preview</label>
+    <div id="nPrev" class="prev"></div>
+  </div>
+
+  <!-- PYQ & MOCK -->
+  <div id="p-qst" class="pan card">
+    <h2>Add PYQ or Mock Question (English + Optional हिंदी)</h2>
+    <div class="g2">
+      <div><label>Section</label><select id="qCat" onchange="qUI()"><option value="mock">Practice Mock</option><option value="pyq">PYQ (Previous Year)</option></select></div>
+      <div><label>NTA Type</label><select id="qTyp" onchange="qUI()"><option value="mcq">Normal MCQ</option><option value="assertionReason">Assertion (A) & Reason (R)</option><option value="matchList">Match List I & II</option><option value="statement">Statement I & II</option></select></div>
+    </div>
+    <div id="yrBox" style="display:none;"><label>Exam Year Tag</label><input id="qYr" placeholder="UGC NET June 2026"/></div>
+    <div class="g2">
+      <div><label>Question (English)</label><textarea id="qEn" rows="2"></textarea></div>
+      <div><label>प्रश्न (हिंदी — Optional)</label><textarea id="qHi" rows="2"></textarea></div>
+    </div>
+    <div id="arBox" style="display:none;" class="g2">
+      <div><label>Assertion (A) / Statement I</label><input id="qA"/><label>हिंदी (Optional)</label><input id="qAHi"/></div>
+      <div><label>Reason (R) / Statement II</label><input id="qR"/><label>हिंदी (Optional)</label><input id="qRHi"/></div>
+    </div>
+    <div id="mBox" style="display:none;">
+      <label>Match List Pairs (List I | List II)</label>
+      <div class="g2">
+        <input id="mL1" placeholder="A. Item 1"/><input id="mR1" placeholder="I. Match 1"/>
+        <input id="mL2" placeholder="B. Item 2"/><input id="mR2" placeholder="II. Match 2"/>
+        <input id="mL3" placeholder="C. Item 3"/><input id="mR3" placeholder="III. Match 3"/>
+        <input id="mL4" placeholder="D. Item 4"/><input id="mR4" placeholder="IV. Match 4"/>
+      </div>
+    </div>
+    <div class="g2">
+      <div><label>Option A (EN)</label><input id="o0"/><label>Option A (हिं)</label><input id="oh0"/></div>
+      <div><label>Option B (EN)</label><input id="o1"/><label>Option B (हिं)</label><input id="oh1"/></div>
+      <div><label>Option C (EN)</label><input id="o2"/><label>Option C (हिं)</label><input id="oh2"/></div>
+      <div><label>Option D (EN)</label><input id="o3"/><label>Option D (हिं)</label><input id="oh3"/></div>
+    </div>
+    <div class="g2">
+      <div><label>Correct Option</label><select id="qCor"><option value="0">Option A</option><option value="1">Option B</option><option value="2">Option C</option><option value="3">Option D</option></select></div>
+      <div><label>Explanation (English)</label><input id="qEx"/><label>व्याख्या (हिंदी — Optional)</label><input id="qExHi"/></div>
+    </div>
+    <button class="btn b-p" style="margin-top:10px;" onclick="addQ()">+ Add Question</button>
+    <div class="g2" style="margin-top:12px;">
+      <div><h2>Saved Mocks</h2><div id="mList"></div></div>
+      <div><h2>Saved PYQs</h2><div id="pList"></div></div>
+    </div>
+  </div>
+
+  <!-- PREMIUM SERIES -->
+  <div id="p-prm" class="pan card">
+    <h2>💎 Premium Test Series Packs</h2>
+    <label>Select Pack</label>
+    <select id="pkSel" onchange="renPaid()">
+      <option value="homesci_special_pyq_pdf">10-Year Solved PYQ Pack (₹199)</option>
+      <option value="homesci_special_mock_series">JRF Ranker Mock Series (₹299)</option>
+      <option value="homesci_complete_jrf_combo">Complete JRF Combo Pack (₹399)</option>
+    </select>
+    <label>Guide / Test Sheet Title</label><input id="phT" placeholder="Dec 2025 Solved Paper"/>
+    <label>Subtitle</label><input id="phS" placeholder="100 Questions with Solutions"/>
+    <div style="margin:8px 0;"><label class="btn b-s" style="display:inline-block;margin:0;">📂 Upload .html File<input type="file" accept=".html,.htm" style="display:none" onchange="upPaidHtml(event)"/></label></div>
+    <textarea id="phC" rows="4" placeholder="Upload or paste study guide content..."></textarea>
+    <button class="btn b-p" style="margin-top:8px;" onclick="addPaidH()">+ Add Study Guide</button>
+    <div id="phList"></div>
+    <hr style="border:none;border-top:1px solid var(--bd);margin:14px 0;"/>
+    <label>PDF Title</label><input id="ppT" placeholder="Mock 1-5 PDF"/>
+    <label>PDF Link (Google Drive / URL)</label><input id="ppU" placeholder="https://..."/>
+    <button class="btn b-p" style="margin-top:8px;" onclick="addPaidP()">+ Add PDF Link</button>
+    <div id="ppList"></div>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+const LIVE_URL="https://raw.githubusercontent.com/lovekliyehai-ai/homesci-bloom/main/syllabus_content.json";
+const SYL=window.SIMMEE_SYLLABUS||[];
+let st=JSON.parse(localStorage.getItem("simmee_st_v2")||"{}");
+let pd=JSON.parse(localStorage.getItem("simmee_pd_v2")||"{}");
+let nLang="en";
+
+const $=id=>document.getElementById(id);
+const save=()=>{localStorage.setItem("simmee_st_v2",JSON.stringify(st));localStorage.setItem("simmee_pd_v2",JSON.stringify(pd));};
+const msg=m=>{const t=$("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2200);};
+const meta=()=>SYL[$("uSel").value].subs.find(x=>x.id===$("sSel").value);
+function cur(){const m=meta();if(!st[m.id])st[m.id]={id:m.id,code:m.code,title:m.title,titleHi:m.titleHi,description:m.desc,videos:[],notesHtml:"",notesHtmlHi:"",mockQuestions:[],pyqQuestions:[]};return st[m.id];}
+function curP(){const id=$("pkSel").value;if(!pd[id])pd[id]={productId:id,htmlModules:[],pdfs:[],exclusiveMocks:[]};return pd[id];}
+
+function fillSubs(){const u=SYL[$("uSel").value];$("sSel").innerHTML=u.subs.map(s=>`<option value="${s.id}">${s.code} — ${s.title}</option>`).join("");loadSub();}
+function loadSub(){const d=cur();const txt=nLang==="en"?d.notesHtml:d.notesHtmlHi;$("nEd").value=txt||"";$("nPrev").innerHTML=txt||"<em>Preview appears here...</em>";renAll();}
+function goTab(k,b){document.querySelectorAll(".pan").forEach(e=>e.classList.remove("on"));document.querySelectorAll(".tb").forEach(e=>e.classList.remove("on"));$("p-"+k).classList.add("on");b.classList.add("on");}
+
+function addVid(){
+  const t=$("vT").value.trim(),u=$("vU").value.trim(),dur=$("vD").value.trim()||"18:00";
+  if(!t||!u)return alert("Enter Video Title and YouTube Link!");
+  const m=u.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/);
+  cur().videos.push({title:t,youtubeVideoId:m?m[1]:u,duration:dur});
+  $("vT").value=$("vU").value=$("vD").value="";save();renAll();msg("Video added! 🎬");
+}
+function setNLang(l){nLang=l;$("nEnBtn").className=l==="en"?"btn b-p":"btn b-s";$("nHiBtn").className=l==="hi"?"btn b-p":"btn b-s";loadSub();}
+function saveNote(){const d=cur(),v=$("nEd").value;if(nLang==="en")d.notesHtml=v;else d.notesHtmlHi=v;$("nPrev").innerHTML=v;save();updStats();}
+function ins(s){const a=$("nEd"),i=a.selectionStart;a.value=a.value.slice(0,i)+s+a.value.slice(a.selectionEnd);saveNote();}
+function upNoteHtml(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=x=>{$("nEd").value=x.target.result;saveNote();msg("File loaded! 📄");};r.readAsText(f);}
+
+function qUI(){
+  const c=$("qCat").value,t=$("qTyp").value;
+  $("yrBox").style.display=c==="pyq"?"block":"none";
+  $("arBox").style.display=(t==="assertionReason"||t==="statement")?"grid":"none";
+  $("mBox").style.display=t==="matchList"?"block":"none";
+}
+function addQ(){
+  const cat=$("qCat").value,type=$("qTyp").value,q=$("qEn").value.trim();
+  const opts=[0,1,2,3].map(i=>$("o"+i).value.trim());
+  const optsHi=[0,1,2,3].map(i=>$("oh"+i).value.trim());
+  if(!q||opts.some(x=>!x))return alert("Fill English Question & all 4 Options A–D!");
+  const obj={id:`${cur().id}_${cat}_${Date.now()}`,type,question:q,options:opts,correctIndex:+$("qCor").value,explanation:$("qEx").value.trim()||"Refer to lecture notes."};
+  if($("qHi").value.trim())obj.questionHi=$("qHi").value.trim();
+  if($("qExHi").value.trim())obj.explanationHi=$("qExHi").value.trim();
+  if(optsHi.every(x=>x))obj.optionsHi=optsHi;
+  if(cat==="pyq")obj.yearTag=$("qYr").value.trim()||"UGC NET PYQ";
+  if(type==="assertionReason"||type==="statement"){obj.assertion=$("qA").value.trim();obj.reason=$("qR").value.trim();if($("qAHi").value.trim())obj.assertionHi=$("qAHi").value.trim();if($("qRHi").value.trim())obj.reasonHi=$("qRHi").value.trim();}
+  if(type==="matchList"){obj.matchRows=[1,2,3,4].map(i=>[$("mL"+i).value.trim(),$("mR"+i).value.trim()]).filter(r=>r[0]||r[1]);}
+  if(cat==="mock")cur().mockQuestions.push(obj);else cur().pyqQuestions.push(obj);
+  ["qEn","qHi","qA","qAHi","qR","qRHi","o0","o1","o2","o3","oh0","oh1","oh2","oh3","qEx","qExHi","mL1","mR1","mL2","mR2","mL3","mR3","mL4","mR4"].forEach(id=>$(id).value="");
+  save();renAll();msg("Question saved! ✨");
+}
+
+function upPaidHtml(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=x=>{$("phC").value=x.target.result;if(!$("phT").value)$("phT").value=f.name.replace(/\.html?$/i,"");msg("Guide loaded!");};r.readAsText(f);}
+function addPaidH(){const t=$("phT").value.trim(),c=$("phC").value.trim();if(!t||!c)return alert("Enter Title & Content!");curP().htmlModules.push({title:t,subtitle:$("phS").value.trim(),htmlContent:c});$("phT").value=$("phS").value=$("phC").value="";save();renPaid();msg("Guide added! 💎");}
+function addPaidP(){const t=$("ppT").value.trim(),u=$("ppU").value.trim();if(!t||!u)return alert("Enter PDF Title & URL!");curP().pdfs.push({title:t,subtitle:"Printable PDF",pdfUrl:u});$("ppT").value=$("ppU").value="";save();renPaid();msg("PDF added! 📕");}
+function del(k,i){cur()[k].splice(i,1);save();renAll();}
+function delP(k,i){curP()[k].splice(i,1);save();renPaid();}
+
+function updStats(){const d=cur();$("stats").textContent=`${d.code}: 🎬 ${d.videos.length} Videos • 📄 EN:${d.notesHtml?"✓":"—"} हिं:${d.notesHtmlHi?"✓":"—"} • 📝 ${d.mockQuestions.length} Mocks • 🏛️ ${d.pyqQuestions.length} PYQs`;}
+function renAll(){
+  const d=cur();updStats();
+  $("vList").innerHTML=d.videos.map((v,i)=>`<div class="item"><div><b>${v.title}</b><br><small>ID: ${v.youtubeVideoId} • ${v.duration}</small></div><button class="btn b-d" onclick="del('videos',${i})">Del</button></div>`).join("");
+  const rQ=(a,k)=>a.map((q,i)=>`<div class="item"><div><span class="tag">${q.type}</span>${q.yearTag?`<span class="tag">${q.yearTag}</span>`:""}<div><b>Q${i+1}:</b> ${q.question}</div></div><button class="btn b-d" onclick="del('${k}',${i})">Del</button></div>`).join("");
+  $("mList").innerHTML=rQ(d.mockQuestions,"mockQuestions");
+  $("pList").innerHTML=rQ(d.pyqQuestions,"pyqQuestions");
+}
+function renPaid(){
+  const p=curP();
+  $("phList").innerHTML=p.htmlModules.map((m,i)=>`<div class="item"><div><b>${m.title}</b></div><button class="btn b-d" onclick="delP('htmlModules',${i})">Del</button></div>`).join("");
+  $("ppList").innerHTML=p.pdfs.map((d,i)=>`<div class="item"><div><b>${d.title}</b><br><small>${d.pdfUrl}</small></div><button class="btn b-d" onclick="delP('pdfs',${i})">Del</button></div>`).join("");
+}
+
+function buildPayload(){
+  return JSON.stringify({
+    subTopics:Object.values(st).filter(t=>t.videos.length||t.notesHtml||t.notesHtmlHi||t.mockQuestions.length||t.pyqQuestions.length),
+    specialPacks:Object.values(pd).filter(p=>p.htmlModules.length||p.pdfs.length)
+  },null,2);
+}
+function dlJson(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([buildPayload()],{type:"application/json"}));a.download="syllabus_content.json";a.click();msg("Downloaded syllabus_content.json! 🎉");}
+function copyJson(){navigator.clipboard.writeText(buildPayload()).then(()=>msg("Copied JSON! Paste into syllabus_content.json"));}
+function mergeData(j){(j.subTopics||[]).forEach(x=>st[x.id]=x);(j.specialPacks||[]).forEach(x=>pd[x.productId]=x);save();loadSub();renPaid();}
+function impFile(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=x=>{try{mergeData(JSON.parse(x.target.result));msg("Loaded JSON file! 📂");}catch{alert("Invalid JSON");}};r.readAsText(f);}
+async function loadLive(){try{const r=await fetch(LIVE_URL+"?v="+Date.now());if(!r.ok)throw 0;mergeData(await r.json());msg("Loaded live content from GitHub! ☁️");}catch{msg("No live content yet — start adding!");}}
+
+$("uSel").innerHTML=SYL.map((u,i)=>`<option value="${i}">${u.unit}</option>`).join("");
+fillSubs();renPaid();
+</script>
+</body>
+</html>
