@@ -1,4 +1,39 @@
 {
-  "subTopics": [],
+  "subTopics": [
+    {
+      "id": "u13_s1",
+      "code": "13.1",
+      "title": "Research Trends in Home Science",
+      "titleHi": "गृह विज्ञान में अनुसंधान प्रवृत्तियाँ",
+      "description": "Current methodologies and research developments in Home Science.",
+      "videos": [],
+      "notesHtml": "Hey there Raj",
+      "notesHtmlHi": "",
+      "mockQuestions": [
+        {
+          "id": "u13_s1_mock_1796646049533",
+          "type": "mcq",
+          "question": "Hey there Raj",
+          "options": [
+            "q",
+            "r",
+            "y",
+            "i"
+          ],
+          "correctIndex": 0,
+          "explanation": "hAhhAhha",
+          "questionHi": "Raj",
+          "explanationHi": "shhaha",
+          "optionsHi": [
+            "w",
+            "t",
+            "u",
+            "o"
+          ]
+        }
+      ],
+      "pyqQuestions": []
+    }
+  ],
   "specialPacks": []
 }
