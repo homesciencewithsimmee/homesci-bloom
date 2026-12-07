@@ -1,6 +1,18 @@
 {
   "subTopics": [
     {
+      "id": "u1_s1",
+      "code": "1.1",
+      "title": "Food Groups",
+      "titleHi": "खाद्य समूह (Food Groups)",
+      "description": "Classification of food items (carbohydrates, proteins, fats, vitamins, minerals, water, etc.), importance of a balanced diet.",
+      "videos": [],
+      "notesHtml": "hey there",
+      "notesHtmlHi": "",
+      "mockQuestions": [],
+      "pyqQuestions": []
+    },
+    {
       "id": "u13_s1",
       "code": "13.1",
       "title": "Research Trends in Home Science",
@@ -32,6 +44,18 @@
           ]
         }
       ],
+      "pyqQuestions": []
+    },
+    {
+      "id": "u7_s1",
+      "code": "7.1",
+      "title": "Textile Chemistry",
+      "titleHi": "वस्त्र रसायन (Textile Chemistry)",
+      "description": "The role of fibers, dyes, and chemicals in textile production.",
+      "videos": [],
+      "notesHtml": "hey there<h3 style=\"color:#880E4F;\">Heading</h3>\n",
+      "notesHtmlHi": "zbbzb hJan",
+      "mockQuestions": [],
       "pyqQuestions": []
     }
   ],
