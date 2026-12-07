@@ -80,12 +80,12 @@ class HomeScienceWithSimmeeApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const RootFlowGate(),
+      // Feminine silky opening splash animation!
+      home: const FeminineSplashScreen(child: RootFlowGate()),
     );
   }
 }
 
-/// Flow: Google Account Picker -> Active Batch Selection -> Language Selection -> Home
 class RootFlowGate extends StatelessWidget {
   const RootFlowGate({super.key});
 
@@ -119,7 +119,7 @@ class RootFlowGate extends StatelessWidget {
 }
 
 // ==========================================
-// MAIN SHELL (HOME | CUT-OFF | PRACTICE | MY SPACE)
+// MAIN SHELL (HOME | CUT-OFF | PRACTICE | TEST SERIES)
 // ==========================================
 
 class MainShell extends StatefulWidget {
@@ -146,7 +146,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Refresh motivational quote notifications (every 4 hrs, 6 AM - 12 AM) when user closes app
     if (state == AppLifecycleState.paused) {
       final hi = SessionScope.of(context).isHindi;
       MotivationNotificationService.scheduleDailyQuotes(isHindi: hi);
@@ -164,14 +163,14 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       DashboardScreen(onJumpTab: _goTo),
       CutoffScreen(isHindi: hi),
       const PracticeHubScreen(),
-      const SavedAndMistakesScreen(),
+      const SpecialTestSeriesStoreScreen(embedded: true),
     ];
 
     final titles = [
       AppStrings.t('app_name', hi),
       AppStrings.t('cutoffs_title', hi),
       AppStrings.t('practice', hi),
-      AppStrings.t('my_space', hi),
+      AppStrings.t('premium_series', hi),
     ];
 
     return Scaffold(
@@ -245,10 +244,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             label: AppStrings.t('practice', hi),
           ),
           NavigationDestination(
-            icon: const Icon(Icons.favorite_outline_rounded),
-            selectedIcon:
-                const Icon(Icons.favorite_rounded, color: Color(0xFFC2185B)),
-            label: AppStrings.t('my_space', hi),
+            icon: const Icon(Icons.workspace_premium_outlined),
+            selectedIcon: const Icon(
+              Icons.workspace_premium_rounded,
+              color: Color(0xFFC2185B),
+            ),
+            label: AppStrings.t('test_series_tab', hi),
           ),
         ],
       ),
@@ -331,12 +332,21 @@ class _SimmeeDrawer extends StatelessWidget {
               Icons.workspace_premium_rounded,
               color: Color(0xFF880E4F),
             ),
-            title: Text(AppStrings.t('special_series', hi)),
+            title: Text(AppStrings.t('premium_series', hi)),
+            onTap: () {
+              Navigator.pop(context);
+              onSelectTab(3);
+            },
+          ),
+          ListTile(
+            leading:
+                const Icon(Icons.edit_note_rounded, color: Color(0xFF8E24AA)),
+            title: Text(AppStrings.t('mistakes', hi)),
             onTap: () {
               Navigator.pop(context);
               Navigator.push(
                 context,
-                FloralPageRoute(page: const SpecialTestSeriesStoreScreen()),
+                FloralPageRoute(page: const SavedAndMistakesScreen()),
               );
             },
           ),
@@ -404,7 +414,7 @@ class _SimmeeDrawer extends StatelessWidget {
 }
 
 // ==========================================
-// PAGE 1: HOME PAGE (EXPLORE ALL 10 UNITS AT TOP -> STUDY STUDIO BELOW!)
+// HOME PAGE (EXPLORE ALL 13 UNITS AT TOP -> STUDY STUDIO BELOW)
 // ==========================================
 
 class DashboardScreen extends StatelessWidget {
@@ -424,7 +434,6 @@ class DashboardScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // 1. Welcome Banner (No Exam Countdown!)
         PetalEntrance(
           index: 0,
           child: Container(
@@ -499,7 +508,6 @@ class DashboardScreen extends StatelessWidget {
           ),
         ),
 
-        // Continue Studying Banner (if student already started a topic)
         if (lastPair != null) ...[
           const SizedBox(height: 12),
           BloomScaleTap(
@@ -569,7 +577,7 @@ class DashboardScreen extends StatelessWidget {
 
         const SizedBox(height: 18),
 
-        // 2. EXPLORE UNITS AT THE VERY TOP — ALL 10 UNITS DISPLAYED DIRECTLY!
+        // 1. EXPLORE UNITS AT THE TOP (ALL 13 UNITS DIRECTLY!)
         Text(
           AppStrings.t('explore_units', hi),
           style: const TextStyle(
@@ -597,7 +605,7 @@ class DashboardScreen extends StatelessWidget {
 
         const SizedBox(height: 16),
 
-        // 3. YOUR STUDY STUDIO BELOW EXPLORE UNITS (Syllabus, Focus, Special Test Series, Analytics, Mistakes, Daily Sprint — NO Ask Doubt here!)
+        // 2. YOUR STUDY STUDIO BELOW EXPLORE UNITS
         Text(
           AppStrings.t('study_studio', hi),
           style: const TextStyle(
@@ -636,14 +644,11 @@ class DashboardScreen extends StatelessWidget {
               ),
             ),
             _StudioTile(
-              title: AppStrings.t('special_series', hi),
-              subtitle: AppStrings.t('special_sub', hi),
+              title: AppStrings.t('premium_series', hi),
+              subtitle: AppStrings.t('premium_sub', hi),
               icon: Icons.workspace_premium_rounded,
               color: const Color(0xFF880E4F),
-              onTap: () => Navigator.push(
-                context,
-                FloralPageRoute(page: const SpecialTestSeriesStoreScreen()),
-              ),
+              onTap: () => onJumpTab(3),
             ),
             _StudioTile(
               title: AppStrings.t('analytics', hi),
@@ -660,7 +665,10 @@ class DashboardScreen extends StatelessWidget {
               subtitle: '${app.mistakeQuestionIds.length} Questions',
               icon: Icons.edit_note_rounded,
               color: const Color(0xFF8E24AA),
-              onTap: () => onJumpTab(3),
+              onTap: () => Navigator.push(
+                context,
+                FloralPageRoute(page: const SavedAndMistakesScreen()),
+              ),
             ),
             _StudioTile(
               title: AppStrings.t('daily_sprint', hi),
@@ -828,10 +836,6 @@ class _UnitTileCard extends StatelessWidget {
   }
 }
 
-// ==========================================
-// COMPLETE SYLLABUS SCREEN (ALL 10 UNITS, TOPICS & SUBTOPICS!)
-// ==========================================
-
 class CompleteSyllabusScreen extends StatelessWidget {
   const CompleteSyllabusScreen({super.key});
 
@@ -879,6 +883,12 @@ class CompleteSyllabusScreen extends StatelessWidget {
                       ),
                     ),
                     title: Text(sub.titleFor(hi)),
+                    subtitle: Text(
+                      sub.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
                     trailing: Icon(
                       done
                           ? Icons.check_circle_rounded
@@ -901,10 +911,6 @@ class CompleteSyllabusScreen extends StatelessWidget {
     );
   }
 }
-
-// ==========================================
-// UNIT SUBTOPICS SCREEN (WITH UNIQUE INTERACTIVE UNIT ANIMATION!)
-// ==========================================
 
 class UnitSubtopicsScreen extends StatelessWidget {
   final SyllabusUnit unit;
@@ -1052,15 +1058,6 @@ class UnitSubtopicsScreen extends StatelessWidget {
                                   fontSize: 12.5,
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              Text(
-                                '🎬 ${sub.videos.length} Videos  •  📄 Notes  •  📝 ${sub.pyqQuestions.length} PYQs  •  ✅ Mock',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: unit.color,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
                             ],
                           ),
                         ),
@@ -1072,7 +1069,6 @@ class UnitSubtopicsScreen extends StatelessWidget {
             ),
           ),
         ),
-        // Plays a unique themed interactive animation for Unit 1 through Unit 10!
         Positioned.fill(
           child: UnitThemeBurstOverlay(
             unitNumber: unit.unitNumber,
@@ -1083,10 +1079,6 @@ class UnitSubtopicsScreen extends StatelessWidget {
     );
   }
 }
-
-// ==========================================
-// PRACTICE HUB, MY SPACE, ANALYTICS, POMODORO & GRAND MOCK
-// ==========================================
 
 class PracticeHubScreen extends StatelessWidget {
   const PracticeHubScreen({super.key});
@@ -1227,119 +1219,119 @@ class SavedAndMistakesScreen extends StatelessWidget {
 
     return DefaultTabController(
       length: 3,
-      child: Column(
-        children: [
-          Container(
-            color: Colors.white,
-            child: TabBar(
-              labelColor: const Color(0xFFC2185B),
-              indicatorColor: const Color(0xFFC2185B),
-              tabs: [
-                Tab(text: '${hi ? "गलतियाँ" : "Mistakes"} (${mistakes.length})'),
-                Tab(text: '${hi ? "सेव" : "Saved"} (${savedPairs.length})'),
-                Tab(text: '${hi ? "संदेह" : "Doubts"} (${app.doubts.length})'),
-              ],
-            ),
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF9C1B56),
+          foregroundColor: Colors.white,
+          title: Text(AppStrings.t('mistakes', hi)),
+          bottom: TabBar(
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: Colors.amberAccent,
+            tabs: [
+              Tab(text: '${hi ? "गलतियाँ" : "Mistakes"} (${mistakes.length})'),
+              Tab(text: '${hi ? "सेव" : "Saved"} (${savedPairs.length})'),
+              Tab(text: '${hi ? "संदेह" : "Doubts"} (${app.doubts.length})'),
+            ],
           ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                mistakes.isEmpty
-                    ? Center(
-                        child: Text(
-                          hi ? 'कोई गलती सेव नहीं है 🌸' : 'No mistakes logged yet 🌸',
-                        ),
-                      )
-                    : PyqTab(
-                        questions: mistakes,
-                        accentColor: const Color(0xFF8E24AA),
-                        isMistakeMode: true,
+        ),
+        body: SafeArea(
+          top: false,
+          child: TabBarView(
+            children: [
+              mistakes.isEmpty
+                  ? Center(
+                      child: Text(
+                        hi ? 'कोई गलती सेव नहीं है 🌸' : 'No mistakes logged yet 🌸',
                       ),
-                savedPairs.isEmpty
-                    ? Center(
-                        child: Text(
-                          hi ? 'कोई सेव टॉपिक नहीं है ✨' : 'No bookmarked topics yet ✨',
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: savedPairs.length,
-                        itemBuilder: (_, i) {
-                          final pair = savedPairs[i];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: pair.$1.color,
-                                child: Text(
-                                  pair.$2.code,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                              title: Text(
-                                pair.$2.titleFor(hi),
+                    )
+                  : PyqTab(
+                      questions: mistakes,
+                      accentColor: const Color(0xFF8E24AA),
+                      isMistakeMode: true,
+                    ),
+              savedPairs.isEmpty
+                  ? Center(
+                      child: Text(
+                        hi ? 'कोई सेव टॉपिक नहीं है ✨' : 'No bookmarked topics yet ✨',
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: savedPairs.length,
+                      itemBuilder: (_, i) {
+                        final pair = savedPairs[i];
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: pair.$1.color,
+                              child: Text(
+                                pair.$2.code,
                                 style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              subtitle: Text(pair.$1.romanNumeral),
-                              trailing: const Icon(Icons.play_arrow_rounded),
-                              onTap: () => Navigator.push(
-                                context,
-                                FloralPageRoute(
-                                  page: LecturePlayerScreen(
-                                    unit: pair.$1,
-                                    subTopic: pair.$2,
-                                  ),
+                                  color: Colors.white,
+                                  fontSize: 12,
                                 ),
                               ),
                             ),
-                          );
-                        },
-                      ),
-                app.doubts.isEmpty
-                    ? Center(
-                        child: Text(
-                          hi
-                              ? 'वीडियो के नीचे से संदेह पूछें 🌸'
-                              : 'Ask doubts from below any lecture video 🌸',
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: app.doubts.length,
-                        itemBuilder: (_, idx) {
-                          final d = app.doubts[idx];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            child: ListTile(
-                              title: Text(
-                                d.topicTag,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  color: Color(0xFF9C1B56),
+                            title: Text(
+                              pair.$2.titleFor(hi),
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(pair.$1.romanNumeral),
+                            trailing: const Icon(Icons.play_arrow_rounded),
+                            onTap: () => Navigator.push(
+                              context,
+                              FloralPageRoute(
+                                page: LecturePlayerScreen(
+                                  unit: pair.$1,
+                                  subTopic: pair.$2,
                                 ),
-                              ),
-                              subtitle: Text('${d.questionText}\n(${d.date})'),
-                              trailing: IconButton(
-                                icon: const Icon(
-                                  Icons.check_circle_outline,
-                                  color: Colors.green,
-                                ),
-                                onPressed: () => app.removeDoubt(idx),
                               ),
                             ),
-                          );
-                        },
+                          ),
+                        );
+                      },
+                    ),
+              app.doubts.isEmpty
+                  ? Center(
+                      child: Text(
+                        hi
+                            ? 'वीडियो के नीचे से संदेह पूछें 🌸'
+                            : 'Ask doubts from below any lecture video 🌸',
                       ),
-              ],
-            ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: app.doubts.length,
+                      itemBuilder: (_, idx) {
+                        final d = app.doubts[idx];
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: ListTile(
+                            title: Text(
+                              d.topicTag,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: Color(0xFF9C1B56),
+                              ),
+                            ),
+                            subtitle: Text('${d.questionText}\n(${d.date})'),
+                            trailing: IconButton(
+                              icon: const Icon(
+                                Icons.check_circle_outline,
+                                color: Colors.green,
+                              ),
+                              onPressed: () => app.removeDoubt(idx),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
