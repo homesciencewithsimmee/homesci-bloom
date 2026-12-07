@@ -29,6 +29,19 @@ jobs:
         with:
           channel: 'stable'
 
+      - name: Preserve Consistent Signing Key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: simmee-signing-key-v1
+
+      - name: Create Keystore Once If Missing
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Home Science with Simmee,O=Simmee,C=IN"
+          fi
+
       - name: Collect Code & Create Clean Separate Teacher Android Project
         run: |
           mkdir -p /tmp/my_code/lib
@@ -37,7 +50,6 @@ jobs:
           LOGO_FILE=$(find . -maxdepth 3 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) ! -path "./.git/*" | head -n 1)
           [ -n "$LOGO_FILE" ] && cp "$LOGO_FILE" /tmp/my_code/raw_logo
           rm -rf lib Lib android
-          # Separate --org com.simmeeteacher gives a 100% native crash-free separate App ID!
           flutter create . --project-name homesci_bloom_net --org com.simmeeteacher --platforms=android
           rm -rf lib
           cp -r /tmp/my_code/lib ./
@@ -68,12 +80,12 @@ jobs:
       - name: Build Teacher Admin Release APK
         run: |
           flutter pub get
-          flutter build apk --release -t lib/teacher_admin_app.dart
+          flutter build apk --release --build-number=${{ github.run_number }} -t lib/teacher_admin_app.dart
           cp build/app/outputs/flutter-apk/app-release.apk Simmee-Teacher-Admin.apk
 
       - name: Publish Teacher Admin APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: teacher-v1.2.${{ github.run_number }}
-          name: Simmee Teacher Admin APK v1.2.${{ github.run_number }}
+          tag_name: teacher-v1.3.${{ github.run_number }}
+          name: Simmee Teacher Admin APK v1.3.${{ github.run_number }}
           files: Simmee-Teacher-Admin.apk
