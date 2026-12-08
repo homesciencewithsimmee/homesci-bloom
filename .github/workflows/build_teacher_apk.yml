@@ -3,7 +3,7 @@ name: Build Simmee Teacher Admin APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, repair/app-stability ]
     paths:
       - 'lib/teacher_admin_app.dart'
       - 'lib/teacher_design_tabs.dart'
@@ -51,7 +51,8 @@ jobs:
       - name: Collect Code & Wire Doubts + Students Tabs
         run: |
           mkdir -p /tmp/my_code/lib
-          find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
+          find lib -type f -name "*.dart" | sort -r | while read -r path; do cp "$path" /tmp/my_code/lib/; done
+          cp lib/*.dart /tmp/my_code/lib/
           find . -maxdepth 10 -type f -name "pubspec.yaml" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/pubspec.yaml; done
           LOGO_FILE=$(find . -maxdepth 3 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) ! -path "./.git/*" | head -n 1)
           [ -n "$LOGO_FILE" ] && cp "$LOGO_FILE" /tmp/my_code/raw_logo
@@ -108,8 +109,17 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk Simmee-Teacher-Admin.apk
 
       - name: Publish Teacher Admin APK
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: teacher-v3.0.${{ github.run_number }}
           name: Simmee Teacher Admin APK v3.0.${{ github.run_number }}
           files: Simmee-Teacher-Admin.apk
+
+      - name: Upload staging APK artifact
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Simmee-Teacher-Admin-staging
+          path: Simmee-Teacher-Admin.apk
+          if-no-files-found: error

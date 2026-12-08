@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'pilot_backend.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -161,19 +162,23 @@ class PremiumBillingController extends ChangeNotifier {
 
   List<SpecialTestPack> _packs = List.of(defaultSpecialPacks);
   final Set<String> _unlockedProductIds = {};
+  String? _unlockOwner;
 
   List<SpecialTestPack> get packs => _packs;
 
   bool isPackUnlocked(String productId) {
+    if (!PilotBackend.signedIn || _unlockOwner != PilotBackend.email) return false;
     if (_unlockedProductIds.contains('homesci_complete_jrf_combo')) return true;
     return _unlockedProductIds.contains(productId);
   }
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
+    _unlockOwner = prefs.getString('bloom_unlocked_owner');
     _unlockedProductIds
       ..clear()
-      ..addAll(prefs.getStringList(_unlockedKey) ?? []);
+      ..addAll(PilotBackend.email != null && _unlockOwner == PilotBackend.email
+          ? prefs.getStringList(_unlockedKey) ?? [] : <String>[]);
     notifyListeners();
     syncPacksFromCloud();
   }
@@ -290,22 +295,8 @@ class _SpecialTestSeriesStoreScreenState
   }
 
   Future<void> _startBuyFlow(SpecialTestPack pack, bool hi) async {
-    final billing = BillingScope.of(context);
-    final opened = await billing.launchUpiPayment(pack);
-    if (!mounted) return;
-    if (!opened) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            hi
-                ? 'कोई UPI ऐप नहीं मिला (GPay / PhonePe / Paytm इंस्टॉल करें)।'
-                : 'No UPI app found (install GPay, PhonePe, or Paytm).',
-          ),
-        ),
-      );
-      return;
-    }
-    _showPaymentConfirmDialog(pack, hi);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Test app: real payments are disabled until payment verification is ready.')));
   }
 
   void _showPaymentConfirmDialog(SpecialTestPack pack, bool hi) {

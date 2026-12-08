@@ -1,36 +1,17 @@
-import 'dart:convert';
+import 'dart:math';
+import 'pilot_backend.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_and_batch_screens.dart';
 import 'remote_app_config.dart';
 
 class GrowthApi {
-  static Future<Map<String, dynamic>> _post(
-    String url,
-    Map<String, dynamic> body,
-  ) async {
-    final clean = url.trim();
-    if (clean.isEmpty) return {'ok': false};
-    var res = await http
-        .post(
-          Uri.parse(clean),
-          headers: const {'Content-Type': 'text/plain; charset=utf-8'},
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 302 ||
-        res.statusCode == 301 ||
-        res.statusCode == 303) {
-      final loc = res.headers['location'];
-      if (loc != null && loc.isNotEmpty) {
-        res = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 20));
-      }
-    }
-    return jsonDecode(res.body) as Map<String, dynamic>;
+  static Future<Map<String, dynamic>> _post(String url, Map<String, dynamic> body) async {
+    // Never forward a teacher PIN or send an identity token to a remotely supplied URL.
+    final payload = Map<String, dynamic>.of(body)..remove('pin');
+    return PilotBackend.post(payload);
   }
 
-  /// Registers student login & automatically syncs any Premium Packs unlocked by Simmee Ma'am!
   static Future<List<String>> registerAndSyncUnlocks({
     required String url,
     required String email,
@@ -46,13 +27,10 @@ class GrowthApi {
       });
       if (data['ok'] == true) {
         final packs = List<String>.from(data['unlockedPacks'] ?? []);
-        if (packs.isNotEmpty) {
-          final prefs = await SharedPreferences.getInstance();
-          final current =
-              (prefs.getStringList('bloom_unlocked_packs') ?? []).toSet();
-          current.addAll(packs);
-          await prefs.setStringList('bloom_unlocked_packs', current.toList());
-        }
+        if (PilotBackend.email != email.trim().toLowerCase()) return [];
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setStringList('bloom_unlocked_packs', packs);
+        await prefs.setString('bloom_unlocked_owner', email.trim().toLowerCase());
         return packs;
       }
     } catch (_) {}
@@ -70,6 +48,7 @@ class GrowthApi {
     try {
       final data = await _post(url, {
         'action': 'submit_score',
+        'attemptId': List.generate(16, (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0')).join(),
         'email': email,
         'name': name,
         'testTitle': testTitle,
@@ -263,7 +242,7 @@ class TeacherStudentsTab extends StatefulWidget {
 }
 
 class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
-  String _pin = 'simmee2026';
+  final String _pin = '';
   String _packId = 'homesci_complete_jrf_combo';
   bool _loading = false;
   int _total = 0, _today = 0;
@@ -277,8 +256,6 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
   }
 
   Future<void> _init() async {
-    final p = await SharedPreferences.getInstance();
-    _pin = p.getString('simmee_teacher_pin') ?? 'simmee2026';
     _refresh();
   }
 

@@ -10,6 +10,7 @@ import 'models_and_data.dart';
 import 'remote_app_config.dart';
 import 'syllabus_data.dart';
 import 'teacher_design_tabs.dart';
+import 'pilot_backend.dart';
 
 const _owner = 'homesciencewithsimmee';
 const _repo = 'homesci-bloom';
@@ -34,7 +35,52 @@ class SimmeeTeacherApp extends StatelessWidget {
         useMaterial3: true,
         scaffoldBackgroundColor: const Color(0xFFFDF7FA),
       ),
-      home: const TeacherAdminHome(),
+      home: const _TeacherLoginGate(),
+    );
+  }
+}
+
+class _TeacherLoginGate extends StatefulWidget {
+  const _TeacherLoginGate();
+  @override
+  State<_TeacherLoginGate> createState() => _TeacherLoginGateState();
+}
+class _TeacherLoginGateState extends State<_TeacherLoginGate> {
+  bool _busy = false, _allowed = false;
+  String? _error;
+  Future<void> _login() async {
+    if (_busy) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await PilotBackend.signIn();
+      final result = await PilotBackend.post({'action': 'teacher_students', 'limit': 1});
+      if (result['ok'] != true) {
+        await PilotBackend.signOut();
+        throw StateError('Teacher account not authorized.');
+      }
+      if (mounted) setState(() => _allowed = true);
+    } catch (_) {
+      await PilotBackend.signOut();
+      if (mounted) setState(() => _error = 'Sign in with your authorized teacher Google account and try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (_allowed) return const TeacherAdminHome();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Simmee Teacher • Test')),
+      body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Teacher access requires a verified Google account.'),
+          const SizedBox(height: 16),
+          if (_error != null) Text(_error!),
+          FilledButton(onPressed: _busy ? null : _login,
+            child: Text(_busy ? 'Checking access…' : 'Sign in with Google')),
+        ],
+      ))),
     );
   }
 }
@@ -75,9 +121,10 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
 
   Future<void> _loadLocal() async {
     final p = await SharedPreferences.getInstance();
-    _ghToken = p.getString('teacher_gh_token') ?? '';
+    await p.remove('teacher_gh_token');
     final raw = p.getString('teacher_draft_json');
     if (raw != null) _mergeJson(raw);
+    if (!mounted) return;
     _syncNote();
     setState(() {});
   }
@@ -148,7 +195,8 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
         (d['pyqQuestions'] as List).isNotEmpty).toList();
     final packs = _paidStore.values.where((p) =>
         (p['htmlModules'] as List).isNotEmpty ||
-        (p['pdfs'] as List).isNotEmpty).toList();
+        (p['pdfs'] as List).isNotEmpty ||
+        (p['exclusiveMocks'] as List? ?? []).isNotEmpty).toList();
     return const JsonEncoder.withIndent('  ').convert({
       'appConfig': _appConfig.toJson(),
       'subTopics': subs,
@@ -183,73 +231,11 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   }
 
   Future<void> _publishLive() async {
-    if (_ghToken.trim().isEmpty) {
-      _tokenDialog();
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      final uri = Uri.parse(
-        'https://api.github.com/repos/$_owner/$_repo/contents/$_file',
-      );
-      final hdr = {
-        'Authorization': 'Bearer ${_ghToken.trim()}',
-        'Accept': 'application/vnd.github+json',
-        'Content-Type': 'application/json',
-      };
-      String? sha;
-      final g = await http.get(uri, headers: hdr);
-      if (g.statusCode == 200) sha = jsonDecode(g.body)['sha'];
-      final put = await http.put(
-        uri,
-        headers: hdr,
-        body: jsonEncode({
-          'message': 'Full live update from Simmee Teacher App',
-          'content': base64Encode(utf8.encode(_buildJson())),
-          'branch': 'main',
-          if (sha != null) 'sha': sha,
-        }),
-      );
-      if (put.statusCode == 200 || put.statusCode == 201) {
-        _msg('🎉 Published EVERYTHING LIVE to all students!');
-      } else {
-        _msg('Failed (${put.statusCode}). Check GitHub Token.');
-      }
-    } catch (_) {
-      _msg('Network error while publishing.');
-    }
-    if (mounted) setState(() => _busy = false);
+    _msg('Publishing is disabled in the staging app. Your live content is protected.');
   }
 
   void _tokenDialog() {
-    final c = TextEditingController(text: _ghToken);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('🔑 Connect 1-Tap Publish'),
-        content: TextField(
-          controller: c,
-          obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'Paste GitHub Token',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              _ghToken = c.text.trim();
-              final p = await SharedPreferences.getInstance();
-              await p.setString('teacher_gh_token', _ghToken);
-              if (ctx.mounted) Navigator.pop(ctx);
-              _msg('Token saved on your phone! 🔑');
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
+    _msg('No GitHub token is needed in the staging app.');
   }
 
   /// 1-CLICK FILE PICKER FOR BULK MCQs (.HTML, .PDF, .TXT)!

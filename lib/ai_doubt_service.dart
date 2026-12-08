@@ -1,8 +1,6 @@
-import 'dart:convert';
+import 'pilot_backend.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 class LiveDoubtRecord {
   final String id, date, studentEmail, topic, question, aiAnswer, teacherReply, status;
@@ -32,30 +30,10 @@ class LiveDoubtRecord {
 }
 
 class AiDoubtApi {
-  static Future<Map<String, dynamic>> _postGas(
-    String url,
-    Map<String, dynamic> body,
-  ) async {
-    final cleanUrl = url.trim();
-    if (cleanUrl.isEmpty) {
-      return {'ok': false, 'error': 'Doubt service URL not set yet.'};
-    }
-    var res = await http
-        .post(
-          Uri.parse(cleanUrl),
-          headers: const {'Content-Type': 'text/plain; charset=utf-8'},
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 25));
-    if (res.statusCode == 302 ||
-        res.statusCode == 301 ||
-        res.statusCode == 303) {
-      final loc = res.headers['location'];
-      if (loc != null && loc.isNotEmpty) {
-        res = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 25));
-      }
-    }
-    return jsonDecode(res.body) as Map<String, dynamic>;
+  static Future<Map<String, dynamic>> _postGas(String url, Map<String, dynamic> body) async {
+    // Never forward a teacher PIN or send an identity token to a remotely supplied URL.
+    final payload = Map<String, dynamic>.of(body)..remove('pin');
+    return PilotBackend.post(payload);
   }
 
   static Future<String> askAi({
@@ -615,7 +593,7 @@ class TeacherLiveDoubtsTab extends StatefulWidget {
 }
 
 class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
-  String _pin = 'simmee2026';
+  final String _pin = '';
   String _selectedUnit = 'All';
   bool _loading = false;
   List<LiveDoubtRecord> _doubts = [];
@@ -627,8 +605,6 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
   }
 
   Future<void> _init() async {
-    final p = await SharedPreferences.getInstance();
-    _pin = p.getString('simmee_teacher_pin') ?? 'simmee2026';
     _fetchAll();
   }
 

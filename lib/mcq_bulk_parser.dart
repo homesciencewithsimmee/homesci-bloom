@@ -121,7 +121,7 @@ Exp: [Short English Explanation]
     String qHi = '';
     final optsEn = <String>['', '', '', ''];
     final optsHi = <String>['', '', '', ''];
-    int correctIdx = 0;
+    int correctIdx = -1;
     String expEn = '';
     String expHi = '';
     String yearTag = '';
@@ -131,7 +131,7 @@ Exp: [Short English Explanation]
     void flushQuestion() {
       final filledCount = optsEn.where((o) => o.isNotEmpty).length;
       if (qEn.isEmpty && qHi.isNotEmpty) qEn = qHi;
-      if (qEn.isEmpty || filledCount < 2) return;
+      if (qEn.isEmpty || filledCount != 4 || correctIdx < 0 || correctIdx > 3) return;
 
       final finalOptsEn = List.generate(
         4,
@@ -144,7 +144,7 @@ Exp: [Short English Explanation]
         'type': 'mcq',
         'question': qEn,
         'options': finalOptsEn,
-        'correctIndex': correctIdx.clamp(0, 3),
+        'correctIndex': correctIdx,
         'explanation':
             expEn.isNotEmpty ? expEn : (expHi.isNotEmpty ? expHi : 'Refer to lecture notes.'),
       };
@@ -169,7 +169,7 @@ Exp: [Short English Explanation]
         optsEn[i] = '';
         optsHi[i] = '';
       }
-      correctIdx = 0;
+      correctIdx = -1;
       expEn = '';
       expHi = '';
       yearTag = '';

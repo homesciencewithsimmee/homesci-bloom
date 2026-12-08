@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'pilot_backend.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -100,7 +101,7 @@ class RemoteAppConfig {
     this.tabSeriesEn = 'Test Series',
     this.tabSeriesHi = 'टेस्ट सीरीज़',
     this.upiId = 'simmee@upi',
-    this.doubtApiUrl = '',
+    this.doubtApiUrl = PilotBackend.endpoint,
     this.latestAppVersion = '6.2',
     this.updateUrl =
         'https://github.com/homesciencewithsimmee/homesci-bloom/releases',
@@ -172,7 +173,7 @@ class RemoteAppConfig {
         tabSeriesEn: j['tabSeriesEn'] ?? 'Test Series',
         tabSeriesHi: j['tabSeriesHi'] ?? 'टेस्ट सीरीज़',
         upiId: j['upiId'] ?? 'simmee@upi',
-        doubtApiUrl: j['doubtApiUrl'] ?? '',
+        doubtApiUrl: PilotBackend.endpoint,
         latestAppVersion: (j['latestAppVersion'] ?? '6.2').toString(),
         updateUrl: (j['updateUrl'] ??
                 'https://github.com/homesciencewithsimmee/homesci-bloom/releases')

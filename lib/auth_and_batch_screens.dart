@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'animations.dart';
+import 'pilot_backend.dart';
 import 'app_strings_and_notifications.dart';
 
 // ==========================================
@@ -94,7 +95,7 @@ List<BatchOption> getDynamicUgcNetBatches() {
 
 class UserSessionController extends ChangeNotifier {
   // Optional: Paste your Google Cloud Web Client ID here once you link Firebase/Google Cloud
-  static const String googleServerClientId = '';
+  static const String googleServerClientId = PilotBackend.webClientId;
 
   static const _emailKey = 'simmee_user_gmail';
   static const _nameKey = 'simmee_user_name';
@@ -116,7 +117,7 @@ class UserSessionController extends ChangeNotifier {
   bool get isHindi => _isHindi;
   bool get hasChosenLanguage => _hasChosenLanguage;
 
-  bool get isLoggedIn => _userGmail != null && _userGmail!.isNotEmpty;
+  bool get isLoggedIn => PilotBackend.signedIn && PilotBackend.email == _userGmail;
   bool get hasSelectedBatch =>
       _selectedBatchTitle != null && _selectedBatchTitle!.isNotEmpty;
 
@@ -131,8 +132,9 @@ class UserSessionController extends ChangeNotifier {
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
-    _userGmail = prefs.getString(_emailKey);
-    _userName = prefs.getString(_nameKey);
+    // A saved email is not proof of identity. Require fresh Google sign-in.
+    _userGmail = null;
+    _userName = null;
     _selectedBatchId = prefs.getString(_batchIdKey);
     _selectedBatchTitle = prefs.getString(_batchTitleKey);
     _isHindi = prefs.getBool(_langKey) ?? false;
@@ -141,11 +143,24 @@ class UserSessionController extends ChangeNotifier {
   }
 
   Future<void> loginWithGoogleAccount(String email, String? name) async {
+    if (!PilotBackend.signedIn || PilotBackend.email != email.trim().toLowerCase()) {
+      throw StateError('Verified Google login required.');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString(_emailKey) != email.trim().toLowerCase()) {
+      _selectedBatchId = null;
+      _selectedBatchTitle = null;
+      _hasChosenLanguage = false;
+      await prefs.remove(_batchIdKey);
+      await prefs.remove(_batchTitleKey);
+      await prefs.remove(_langChosenKey);
+      await prefs.remove(_nameKey);
+      await prefs.remove('bloom_unlocked_packs');
+    }
     _userGmail = email.trim().toLowerCase();
     _userName = name?.trim();
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_emailKey, _userGmail!);
+    notifyListeners();
     if (_userName != null && _userName!.isNotEmpty) {
       await prefs.setString(_nameKey, _userName!);
     }
@@ -180,9 +195,7 @@ class UserSessionController extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    try {
-      await GoogleSignIn.instance.signOut();
-    } catch (_) {}
+    await PilotBackend.signOut();
     _userGmail = null;
     _userName = null;
     _selectedBatchId = null;
@@ -493,106 +506,24 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
 
   /// Directly triggers Android's native Google Account Selection sheet!
   Future<void> _signInWithNativeGooglePicker() async {
+    if (_connecting) return;
     HapticFeedback.lightImpact();
     setState(() => _connecting = true);
     try {
-      await GoogleSignIn.instance.initialize(
-        serverClientId: UserSessionController.googleServerClientId.isEmpty
-            ? null
-            : UserSessionController.googleServerClientId,
-      );
-      final account = await GoogleSignIn.instance.authenticate();
+      final account = await PilotBackend.signIn();
       if (!mounted) return;
-      await SessionScope.of(context)
-          .loginWithGoogleAccount(account.email, account.displayName);
+      await SessionScope.of(context).loginWithGoogleAccount(account.email, account.displayName);
     } on GoogleSignInException catch (e) {
-      if (!mounted) return;
-      setState(() => _connecting = false);
-      if (e.code == GoogleSignInExceptionCode.canceled) return;
-      // Fallback only if Google Cloud SHA-1 isn't linked yet during local APK testing
-      _showQuickTestFallback(
-        'Google Account Picker needs Firebase/Google Cloud SHA-1 linked for Play Store. For testing right now, continue with your Gmail:',
-      );
+      if (mounted && e.code != GoogleSignInExceptionCode.canceled) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Google login failed. Check your connection and try again.')));
+      }
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _connecting = false);
-      _showQuickTestFallback(
-        'Link Google Cloud SHA-1 to enable 1-tap Google Account Picker. For testing right now, choose a Gmail:',
-      );
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Could not verify your Google account. Please retry.')));
+    } finally {
+      if (mounted) setState(() => _connecting = false);
     }
-  }
-
-  void _showQuickTestFallback(String note) {
-    final ctrl = TextEditingController();
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          18,
-          20,
-          MediaQuery.of(ctx).viewInsets.bottom + 22,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                GoogleGIcon(size: 22),
-                SizedBox(width: 8),
-                Text(
-                  'Choose Google Account',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              note,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: ctrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: InputDecoration(
-                labelText: 'Gmail Address',
-                hintText: 'student@gmail.com',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFC2185B),
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                ),
-                onPressed: () async {
-                  final mail = ctrl.text.trim().isEmpty
-                      ? 'scholar@gmail.com'
-                      : ctrl.text.trim();
-                  Navigator.pop(ctx);
-                  await SessionScope.of(context)
-                      .loginWithGoogleAccount(mail, null);
-                },
-                child: const Text('Continue'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   @override
