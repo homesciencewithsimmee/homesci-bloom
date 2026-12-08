@@ -1,0 +1,457 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'auth_and_batch_screens.dart';
+import 'remote_app_config.dart';
+
+class GrowthApi {
+  static Future<Map<String, dynamic>> _post(
+    String url,
+    Map<String, dynamic> body,
+  ) async {
+    final clean = url.trim();
+    if (clean.isEmpty) return {'ok': false};
+    var res = await http
+        .post(
+          Uri.parse(clean),
+          headers: const {'Content-Type': 'text/plain; charset=utf-8'},
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode == 302 ||
+        res.statusCode == 301 ||
+        res.statusCode == 303) {
+      final loc = res.headers['location'];
+      if (loc != null && loc.isNotEmpty) {
+        res = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 20));
+      }
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  /// Registers student login & automatically syncs any Premium Packs unlocked by Simmee Ma'am!
+  static Future<List<String>> registerAndSyncUnlocks({
+    required String url,
+    required String email,
+    required String name,
+    required String batch,
+  }) async {
+    try {
+      final data = await _post(url, {
+        'action': 'register_student',
+        'email': email,
+        'name': name,
+        'batch': batch,
+      });
+      if (data['ok'] == true) {
+        final packs = List<String>.from(data['unlockedPacks'] ?? []);
+        if (packs.isNotEmpty) {
+          final prefs = await SharedPreferences.getInstance();
+          final current =
+              (prefs.getStringList('bloom_unlocked_packs') ?? []).toSet();
+          current.addAll(packs);
+          await prefs.setStringList('bloom_unlocked_packs', current.toList());
+        }
+        return packs;
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>?> submitMockScore({
+    required String url,
+    required String email,
+    required String name,
+    required String testTitle,
+    required int score,
+    required int total,
+  }) async {
+    try {
+      final data = await _post(url, {
+        'action': 'submit_score',
+        'email': email,
+        'name': name,
+        'testTitle': testTitle,
+        'score': score,
+        'total': total,
+      });
+      if (data['ok'] == true) return data;
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchLeaderboard(String url) async {
+    try {
+      final data = await _post(url, {'action': 'get_leaderboard'});
+      if (data['ok'] == true) {
+        return List<Map<String, dynamic>>.from(
+          (data['entries'] as List? ?? [])
+              .map((e) => Map<String, dynamic>.from(e)),
+        );
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>?> fetchTeacherStudents(
+    String url,
+    String pin,
+  ) async {
+    try {
+      final data = await _post(url, {'action': 'teacher_students', 'pin': pin});
+      if (data['ok'] == true) return data;
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> unlockStudentPack({
+    required String url,
+    required String pin,
+    required String studentEmail,
+    required String productId,
+  }) async {
+    try {
+      final data = await _post(url, {
+        'action': 'unlock_student',
+        'pin': pin,
+        'studentEmail': studentEmail,
+        'productId': productId,
+      });
+      return data['ok'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+// ==========================================
+// STUDENT APP: LIVE MOCK TEST LEADERBOARD SCREEN
+// ==========================================
+
+class LeaderboardScreen extends StatefulWidget {
+  const LeaderboardScreen({super.key});
+
+  @override
+  State<LeaderboardScreen> createState() => _LeaderboardScreenState();
+}
+
+class _LeaderboardScreenState extends State<LeaderboardScreen> {
+  bool _loading = true;
+  List<Map<String, dynamic>> _entries = [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    final url = ConfigScope.of(context).doubtApiUrl;
+    setState(() => _loading = true);
+    final list = await GrowthApi.fetchLeaderboard(url);
+    if (mounted) {
+      setState(() {
+        _entries = list;
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cfg = ConfigScope.of(context);
+    final hi = SessionScope.of(context).isHindi;
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: cfg.primaryColor,
+        foregroundColor: Colors.white,
+        title: Text(hi ? '🏆 मॉक टेस्ट लीडरबोर्ड' : '🏆 Top Scholars Leaderboard'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _load,
+          ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _entries.isEmpty
+                ? Center(
+                    child: Text(
+                      hi
+                          ? 'पहला मॉक टेस्ट दें और #1 रैंक पाएं! 🏆'
+                          : 'Take a Mock Test to claim Rank #1! 🏆',
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(14),
+                    itemCount: _entries.length,
+                    itemBuilder: (_, i) {
+                      final e = _entries[i];
+                      final medal = i == 0
+                          ? '🥇'
+                          : i == 1
+                              ? '🥈'
+                              : i == 2
+                                  ? '🥉'
+                                  : '#${i + 1}';
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: i < 3
+                                ? const Color(0xFFFFF8E1)
+                                : cfg.primaryColor.withAlpha(28),
+                            child: Text(
+                              medal,
+                              style: TextStyle(
+                                fontSize: i < 3 ? 20 : 13,
+                                fontWeight: FontWeight.bold,
+                                color: cfg.primaryColor,
+                              ),
+                            ),
+                          ),
+                          title: Text(
+                            e['name'] ?? 'Scholar',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            '${e['testTitle']} • ${e['date']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cfg.primaryColor.withAlpha(24),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${e['percent']}%',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: cfg.primaryColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// TEACHER APP: LIVE STUDENT COUNTER & 1-TAP PAID UNLOCK TAB
+// ==========================================
+
+class TeacherStudentsTab extends StatefulWidget {
+  final String apiUrl;
+  const TeacherStudentsTab({super.key, required this.apiUrl});
+
+  @override
+  State<TeacherStudentsTab> createState() => _TeacherStudentsTabState();
+}
+
+class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
+  String _pin = 'simmee2026';
+  String _packId = 'homesci_complete_jrf_combo';
+  bool _loading = false;
+  int _total = 0, _today = 0;
+  List<Map<String, dynamic>> _students = [];
+  final _emailCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    final p = await SharedPreferences.getInstance();
+    _pin = p.getString('simmee_teacher_pin') ?? 'simmee2026';
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    if (widget.apiUrl.trim().isEmpty) return;
+    setState(() => _loading = true);
+    final res = await GrowthApi.fetchTeacherStudents(widget.apiUrl, _pin);
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        if (res != null) {
+          _total = res['totalStudents'] ?? 0;
+          _today = res['activeToday'] ?? 0;
+          _students = List<Map<String, dynamic>>.from(
+            (res['students'] as List? ?? [])
+                .map((e) => Map<String, dynamic>.from(e)),
+          );
+        }
+      });
+    }
+  }
+
+  Future<void> _unlockNow() async {
+    final em = _emailCtrl.text.trim().toLowerCase();
+    if (em.isEmpty) return;
+    setState(() => _loading = true);
+    final ok = await GrowthApi.unlockStudentPack(
+      url: widget.apiUrl,
+      pin: _pin,
+      studentEmail: em,
+      productId: _packId,
+    );
+    if (!mounted) return;
+    setState(() => _loading = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? '🎉 Unlocked pack for $em! Opens automatically in her app!'
+              : 'Failed to unlock. Check URL/Internet.',
+        ),
+      ),
+    );
+    if (ok) {
+      _emailCtrl.clear();
+      _refresh();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.apiUrl.trim().isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Paste your Apps Script URL in 🎨 Design tab and Publish LIVE first!',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        // Live Student Counter Card
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF880E4F), Color(0xFF5E35B1)],
+            ),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              Column(children: [
+                Text('$_total', style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold)),
+                const Text('Total Students', style: TextStyle(color: Colors.white70, fontSize: 12)),
+              ]),
+              Column(children: [
+                Text('$_today', style: const TextStyle(color: Colors.amberAccent, fontSize: 26, fontWeight: FontWeight.bold)),
+                const Text('Active Today', style: TextStyle(color: Colors.white70, fontSize: 12)),
+              ]),
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                onPressed: _loading ? null : _refresh,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 1-Tap Unlock Paid Student by Gmail!
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '🔓 1-Tap Unlock Paid Student (Zero Fee!)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: Color(0xFF880E4F)),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Student Gmail Address',
+                    hintText: 'student@gmail.com',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButton<String>(
+                  isExpanded: true,
+                  value: _packId,
+                  items: const [
+                    DropdownMenuItem(value: 'homesci_special_pyq_pdf', child: Text('10-Year PYQ Pack (₹199)')),
+                    DropdownMenuItem(value: 'homesci_special_mock_series', child: Text('JRF Mock Series (₹299)')),
+                    DropdownMenuItem(value: 'homesci_complete_jrf_combo', child: Text('Complete Combo (₹399 — Unlocks All)')),
+                  ],
+                  onChanged: (v) => setState(() => _packId = v!),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32)),
+                    onPressed: _loading ? null : _unlockNow,
+                    icon: const Icon(Icons.lock_open_rounded),
+                    label: const Text('Unlock Paid Pack Instantly ✨'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        Text(
+          'Registered Students (${_students.length})',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+        ),
+        const SizedBox(height: 6),
+        if (_loading)
+          const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
+        else
+          ..._students.map((s) {
+            final paid = (s['unlockedPacks'] ?? '').toString().trim().isNotEmpty;
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                dense: true,
+                leading: CircleAvatar(
+                  backgroundColor: paid ? Colors.green.shade100 : Colors.pink.shade50,
+                  child: Icon(
+                    paid ? Icons.workspace_premium : Icons.person,
+                    color: paid ? Colors.green.shade800 : const Color(0xFFC2185B),
+                    size: 18,
+                  ),
+                ),
+                title: Text(s['name'] ?? 'Scholar', style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('${s['email']} • Active: ${s['lastActive']}'),
+                trailing: paid ? const Text('PAID ✓', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 11)) : null,
+              ),
+            );
+          }),
+      ],
+    );
+  }
+}
