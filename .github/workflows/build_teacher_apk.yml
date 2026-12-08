@@ -6,7 +6,12 @@ on:
     branches: [ main ]
     paths:
       - 'lib/teacher_admin_app.dart'
+      - 'lib/teacher_design_tabs.dart'
+      - 'lib/mcq_bulk_parser.dart'
+      - 'lib/ai_doubt_service.dart'
+      - 'lib/remote_app_config.dart'
       - 'lib/syllabus_data.dart'
+      - 'pubspec.yaml'
       - '.github/workflows/build_teacher_apk.yml'
 
 permissions:
@@ -42,7 +47,7 @@ jobs:
             keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Home Science with Simmee,O=Simmee,C=IN"
           fi
 
-      - name: Collect Code & Create Clean Separate Teacher Android Project
+      - name: Collect Code & Wire Live Doubts Tab
         run: |
           mkdir -p /tmp/my_code/lib
           find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
@@ -54,6 +59,24 @@ jobs:
           rm -rf lib
           cp -r /tmp/my_code/lib ./
           cp /tmp/my_code/pubspec.yaml ./
+
+          python3 - << 'PYEOF'
+          import re
+          p = "lib/teacher_admin_app.dart"
+          s = open(p, encoding="utf-8").read().replace("\r\n", "\n")
+          if "TeacherLiveDoubtsTab(" not in s:
+              s = s.replace("import 'teacher_design_tabs.dart';", "import 'ai_doubt_service.dart';\nimport 'teacher_design_tabs.dart';", 1)
+              s = s.replace("length: 5,", "length: 6,", 1)
+              s = s.replace("Tab(text: '💎 Premium'),", "Tab(text: '💎 Premium'),\n              Tab(text: '💬 Doubts'),", 1)
+              s = re.sub(
+                  r"(child:\s*const\s*Text\('\+ Add PDF Link'\),\s*\),\s*\],\s*\),)(\s*\],\s*\),\s*\),\s*SafeArea\()",
+                  r"\1\n                  TeacherLiveDoubtsTab(apiUrl: _appConfig.doubtApiUrl),\2",
+                  s,
+                  count=1,
+              )
+              open(p, "w", encoding="utf-8").write(s)
+              print("Wired TeacherLiveDoubtsTab!")
+          PYEOF
 
       - name: Apply Teacher App Name, Logo & Build Settings
         run: |
@@ -86,6 +109,6 @@ jobs:
       - name: Publish Teacher Admin APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: teacher-v1.3.${{ github.run_number }}
-          name: Simmee Teacher Admin APK v1.3.${{ github.run_number }}
+          tag_name: teacher-v2.0.${{ github.run_number }}
+          name: Simmee Teacher Admin APK v2.0.${{ github.run_number }}
           files: Simmee-Teacher-Admin.apk
