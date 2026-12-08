@@ -18,10 +18,27 @@ class _StagingOrderDialogState extends State<StagingOrderDialog> {
     if (_busy) return;
     setState((){_busy=true;_message=null;});
     try {
-      final result=await PilotBackend.post({'action':'submit_order','productId':widget.productId,'amount':widget.amount,'utr':_reference});
+      // Compatibility with the V2 order handler's INR field; both values must agree.
+      final result=await PilotBackend.post({
+        'action':'submit_order',
+        'productId':widget.productId,
+        'amount':widget.amount,
+        'amountInr':widget.amount,
+        'utr':_reference,
+      });
       if (!mounted) return;
       if (result['ok']==true) {Navigator.pop(context,true);return;}
-      setState(()=>_message='Order not confirmed. Check My Orders before retrying.');
+      // Only display known public codes, never arbitrary server output or tokens.
+      const publicCodes = {
+        'INVALID_INPUT','INVALID_NUMBER','INVALID_PAYMENT_DETAILS','UNKNOWN_PRODUCT',
+        'PAYMENT_REFERENCE_ALREADY_USED','AUTH_FAILED','AUTH_UNAVAILABLE','FORBIDDEN',
+        'IDENTITY_MISMATCH','DAILY_LIMIT','BUSY_RETRY','SERVER_ERROR','CONFIG_REQUIRED',
+        'SHEET_HEADERS_MISMATCH','STUDENT_NOT_REGISTERED','UNKNOWN_ACTION',
+        'INVALID_REQUEST','RATE_LIMIT','AUTH_REQUIRED',
+      };
+      final code = result['error'];
+      final reason = publicCodes.contains(code) ? ' ($code)' : ' (unrecognized error)';
+      setState(()=>_message='Order not confirmed$reason. Check My Orders before retrying.');
     } catch (_) {
       if (mounted) setState(()=>_message='Request not confirmed. Check My Orders before retrying.');
     } finally {if(mounted)setState(()=>_busy=false);}
