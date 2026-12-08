@@ -1,11 +1,15 @@
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'mcq_bulk_parser.dart';
 import 'models_and_data.dart';
+import 'remote_app_config.dart';
 import 'syllabus_data.dart';
+import 'teacher_design_tabs.dart';
 
 const _owner = 'homesciencewithsimmee';
 const _repo = 'homesci-bloom';
@@ -44,21 +48,19 @@ class TeacherAdminHome extends StatefulWidget {
 class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   final Map<String, Map<String, dynamic>> _subStore = {};
   final Map<String, Map<String, dynamic>> _paidStore = {};
+  RemoteAppConfig _appConfig = const RemoteAppConfig();
 
-  int _uIdx = 0, _sIdx = 0, _qCor = 0;
+  int _uIdx = 0, _sIdx = 0;
   bool _noteHi = false, _busy = false;
-  String _ghToken = '', _qCat = 'mock', _qType = 'mcq';
+  String _ghToken = '', _bulkTarget = 'mock';
   String _packId = 'homesci_special_pyq_pdf';
+  List<Map<String, dynamic>> _previewParsed = [];
 
   final _vT = TextEditingController(), _vU = TextEditingController();
   final _vD = TextEditingController(text: '18:00');
   final _nCtrl = TextEditingController();
-  final _qYr = TextEditingController(text: 'UGC NET 2026');
-  final _qEn = TextEditingController(), _qHi = TextEditingController();
-  final _qA = TextEditingController(), _qR = TextEditingController();
-  final _opts = List.generate(4, (_) => TextEditingController());
-  final _optsHi = List.generate(4, (_) => TextEditingController());
-  final _qEx = TextEditingController(), _qExHi = TextEditingController();
+  final _bulkCtrl = TextEditingController();
+  final _bulkYear = TextEditingController(text: 'UGC NET 2026');
   final _pT = TextEditingController(), _pB = TextEditingController();
   final _pdfT = TextEditingController(), _pdfU = TextEditingController();
 
@@ -113,6 +115,9 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   void _mergeJson(String body) {
     try {
       final j = jsonDecode(body) as Map<String, dynamic>;
+      if (j['appConfig'] is Map<String, dynamic>) {
+        _appConfig = RemoteAppConfig.fromJson(j['appConfig']);
+      }
       for (final x in (j['subTopics'] as List? ?? [])) {
         final m = Map<String, dynamic>.from(x);
         for (final k in ['videos', 'mockQuestions', 'pyqQuestions']) {
@@ -144,8 +149,11 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     final packs = _paidStore.values.where((p) =>
         (p['htmlModules'] as List).isNotEmpty ||
         (p['pdfs'] as List).isNotEmpty).toList();
-    return const JsonEncoder.withIndent('  ')
-        .convert({'subTopics': subs, 'specialPacks': packs});
+    return const JsonEncoder.withIndent('  ').convert({
+      'appConfig': _appConfig.toJson(),
+      'subTopics': subs,
+      'specialPacks': packs,
+    });
   }
 
   void _msg(String s) {
@@ -164,7 +172,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
         _mergeJson(r.body);
         await _saveLocal();
         _syncNote();
-        _msg('Loaded live content! ☁️');
+        _msg('Loaded live student app settings & content! ☁️');
       } else {
         _msg('No live content yet.');
       }
@@ -182,7 +190,8 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     setState(() => _busy = true);
     try {
       final uri = Uri.parse(
-          'https://api.github.com/repos/$_owner/$_repo/contents/$_file');
+        'https://api.github.com/repos/$_owner/$_repo/contents/$_file',
+      );
       final hdr = {
         'Authorization': 'Bearer ${_ghToken.trim()}',
         'Accept': 'application/vnd.github+json',
@@ -195,14 +204,14 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
         uri,
         headers: hdr,
         body: jsonEncode({
-          'message': 'Live update from Simmee Teacher App',
+          'message': 'Full live update from Simmee Teacher App',
           'content': base64Encode(utf8.encode(_buildJson())),
           'branch': 'main',
           if (sha != null) 'sha': sha,
         }),
       );
       if (put.statusCode == 200 || put.statusCode == 201) {
-        _msg('🎉 Published LIVE to all students!');
+        _msg('🎉 Published EVERYTHING LIVE to all students!');
       } else {
         _msg('Failed (${put.statusCode}). Check GitHub Token.');
       }
@@ -243,6 +252,82 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     );
   }
 
+  /// 1-CLICK FILE PICKER FOR BULK MCQs (.HTML, .PDF, .TXT)!
+  Future<void> _pickBulkMcqFile() async {
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['html', 'htm', 'pdf', 'txt'],
+      );
+      if (file == null) return;
+      setState(() => _busy = true);
+      final bytes = await file.readAsBytes();
+      final extracted = McqBulkParser.extractTextFromBytes(bytes, file.name);
+      _bulkCtrl.text = extracted;
+      _runBulkParse(extracted);
+    } catch (e) {
+      _msg('Could not read file: $e');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  void _runBulkParse(String text) {
+    final parsed = McqBulkParser.parseBulkMcqs(
+      rawText: text,
+      topicId: _sub.id,
+      isPyq: _bulkTarget == 'pyq',
+      defaultYearTag: _bulkYear.text.trim().isEmpty
+          ? 'UGC NET PYQ'
+          : _bulkYear.text.trim(),
+    );
+    setState(() => _previewParsed = parsed);
+    _msg(parsed.isEmpty
+        ? 'No MCQs detected — tap "Copy Sample" to check format!'
+        : '✅ Auto-detected ${parsed.length} MCQs! Tap Import All below.');
+  }
+
+  void _importParsedMcqs() {
+    if (_previewParsed.isEmpty) return;
+    final key = _bulkTarget == 'mock' ? 'mockQuestions' : 'pyqQuestions';
+    (_curSub()[key] as List).addAll(_previewParsed);
+    final count = _previewParsed.length;
+    _previewParsed = [];
+    _bulkCtrl.clear();
+    _saveLocal();
+    setState(() {});
+    _msg('🎉 Imported $count MCQs into ${_sub.code} ${_bulkTarget.toUpperCase()}!');
+  }
+
+  Future<void> _pickHtmlForNotes() async {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['html', 'htm', 'txt'],
+    );
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    final content = utf8.decode(bytes, allowMalformed: true);
+    _nCtrl.text = content;
+    _curSub()[_noteHi ? 'notesHtmlHi' : 'notesHtml'] = content;
+    _saveLocal();
+    setState(() {});
+    _msg('Loaded notes from ${file.name}! 📄');
+  }
+
+  Future<void> _pickHtmlForPaid() async {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['html', 'htm', 'txt'],
+    );
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    _pB.text = utf8.decode(bytes, allowMalformed: true);
+    if (_pT.text.trim().isEmpty) {
+      _pT.text = file.name.replaceAll(RegExp(r'\.(html?|txt)$', caseSensitive: false), '');
+    }
+    setState(() {});
+    _msg('Loaded ${file.name}! Tap + Add Study Guide.');
+  }
+
   void _addVid() {
     final t = _vT.text.trim(), u = _vU.text.trim();
     if (t.isEmpty || u.isEmpty) return _msg('Enter Title & YouTube Link');
@@ -260,223 +345,301 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     _msg('Video added! 🎬');
   }
 
-  void _ins(String s) {
-    _nCtrl.text = '${_nCtrl.text}$s';
-    _curSub()[_noteHi ? 'notesHtmlHi' : 'notesHtml'] = _nCtrl.text;
-    _saveLocal();
-    setState(() {});
-  }
-
-  void _addQ() {
-    final q = _qEn.text.trim();
-    final o = _opts.map((e) => e.text.trim()).toList();
-    if (q.isEmpty || o.any((x) => x.isEmpty)) return _msg('Fill Question & A–D');
-    final oHi = _optsHi.map((e) => e.text.trim()).toList();
-    final obj = <String, dynamic>{
-      'id': '${_sub.id}_${_qCat}_${DateTime.now().millisecondsSinceEpoch}',
-      'type': _qType,
-      'question': q,
-      'options': o,
-      'correctIndex': _qCor,
-      'explanation': _qEx.text.trim().isEmpty ? 'See notes.' : _qEx.text.trim(),
-    };
-    if (_qHi.text.trim().isNotEmpty) obj['questionHi'] = _qHi.text.trim();
-    if (_qExHi.text.trim().isNotEmpty) obj['explanationHi'] = _qExHi.text.trim();
-    if (oHi.every((x) => x.isNotEmpty)) obj['optionsHi'] = oHi;
-    if (_qCat == 'pyq') obj['yearTag'] = _qYr.text.trim();
-    if (_qType != 'mcq') {
-      obj['assertion'] = _qA.text.trim();
-      obj['reason'] = _qR.text.trim();
-    }
-    (_curSub()[_qCat == 'mock' ? 'mockQuestions' : 'pyqQuestions'] as List).add(obj);
-    for (final c in [_qEn, _qHi, _qA, _qR, _qEx, _qExHi, ..._opts, ..._optsHi]) {
-      c.clear();
-    }
-    _saveLocal();
-    setState(() {});
-    _msg('Question added! ✨');
-  }
+  Widget _topicPickerBar() => Container(
+        color: const Color(0xFFFFF0F5),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Column(
+          children: [
+            DropdownButton<int>(
+              isExpanded: true,
+              value: _uIdx,
+              items: List.generate(
+                actualHomeScienceUnits.length,
+                (i) => DropdownMenuItem(
+                  value: i,
+                  child: Text(
+                    '${actualHomeScienceUnits[i].romanNumeral}: ${actualHomeScienceUnits[i].title}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                ),
+              ),
+              onChanged: (v) => setState(() {
+                _uIdx = v!;
+                _sIdx = 0;
+                _syncNote();
+              }),
+            ),
+            DropdownButton<int>(
+              isExpanded: true,
+              value: _sIdx,
+              items: List.generate(
+                _unit.subTopics.length,
+                (i) => DropdownMenuItem(
+                  value: i,
+                  child: Text(
+                    '${_unit.subTopics[i].code} — ${_unit.subTopics[i].title}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+              ),
+              onChanged: (v) => setState(() {
+                _sIdx = v!;
+                _syncNote();
+              }),
+            ),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     final d = _curSub(), p = _curPack();
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: const Color(0xFF880E4F),
           foregroundColor: Colors.white,
           title: const Text('Simmee Teacher', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           actions: [
-            IconButton(icon: const Icon(Icons.cloud_download_rounded), onPressed: _busy ? null : _loadLive),
+            IconButton(tooltip: 'Load Live', icon: const Icon(Icons.cloud_download_rounded), onPressed: _busy ? null : _loadLive),
             IconButton(
+              tooltip: 'Copy JSON',
               icon: const Icon(Icons.copy_rounded),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: _buildJson()));
                 _msg('JSON copied! 📋');
               },
             ),
-            IconButton(icon: const Icon(Icons.key_rounded), onPressed: _tokenDialog),
+            IconButton(tooltip: 'Token', icon: const Icon(Icons.key_rounded), onPressed: _tokenDialog),
           ],
           bottom: const TabBar(
+            isScrollable: true,
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
             indicatorColor: Colors.amberAccent,
-            tabs: [Tab(text: 'Videos'), Tab(text: 'Notes'), Tab(text: 'PYQ/Mock'), Tab(text: 'Premium')],
+            tabs: [
+              Tab(text: '⚡ Bulk MCQ'),
+              Tab(text: '🎬 Video & Notes'),
+              Tab(text: '🎨 Design'),
+              Tab(text: '➕ Custom Tabs'),
+              Tab(text: '💎 Premium'),
+            ],
           ),
         ),
         body: Column(
           children: [
-            Container(
-              color: const Color(0xFFFFF0F5),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Column(
-                children: [
-                  DropdownButton<int>(
-                    isExpanded: true,
-                    value: _uIdx,
-                    items: List.generate(actualHomeScienceUnits.length, (i) => DropdownMenuItem(
-                      value: i,
-                      child: Text('${actualHomeScienceUnits[i].romanNumeral}: ${actualHomeScienceUnits[i].title}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    )),
-                    onChanged: (v) => setState(() { _uIdx = v!; _sIdx = 0; _syncNote(); }),
-                  ),
-                  DropdownButton<int>(
-                    isExpanded: true,
-                    value: _sIdx,
-                    items: List.generate(_unit.subTopics.length, (i) => DropdownMenuItem(
-                      value: i,
-                      child: Text('${_unit.subTopics[i].code} — ${_unit.subTopics[i].title}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-                    )),
-                    onChanged: (v) => setState(() { _sIdx = v!; _syncNote(); }),
-                  ),
-                ],
-              ),
-            ),
             Expanded(
               child: TabBarView(
                 children: [
-                  ListView(
-                    padding: const EdgeInsets.all(14),
+                  // TAB 1: 1-CLICK BULK HTML / PDF MCQ UPLOADER!
+                  Column(
                     children: [
-                      TextField(controller: _vT, decoration: const InputDecoration(labelText: 'Video Title', border: OutlineInputBorder())),
-                      const SizedBox(height: 8),
-                      TextField(controller: _vU, decoration: const InputDecoration(labelText: 'YouTube Link or ID', border: OutlineInputBorder())),
-                      const SizedBox(height: 8),
-                      TextField(controller: _vD, decoration: const InputDecoration(labelText: 'Duration', border: OutlineInputBorder())),
-                      const SizedBox(height: 10),
-                      FilledButton.icon(onPressed: _addVid, icon: const Icon(Icons.add), label: const Text('Add Video')),
-                      ...(d['videos'] as List).asMap().entries.map((e) => Card(
-                        child: ListTile(
-                          title: Text(e.value['title']),
-                          subtitle: Text('ID: ${e.value['youtubeVideoId']}'),
-                          trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () { (d['videos'] as List).removeAt(e.key); _saveLocal(); setState(() {}); }),
+                      _topicPickerBar(),
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.all(14),
+                          children: [
+                            Row(children: [
+                              ChoiceChip(label: const Text('Into Mock Tab'), selected: _bulkTarget == 'mock', onSelected: (_) => setState(() => _bulkTarget = 'mock')),
+                              const SizedBox(width: 8),
+                              ChoiceChip(label: const Text('Into PYQ Tab'), selected: _bulkTarget == 'pyq', onSelected: (_) => setState(() => _bulkTarget = 'pyq')),
+                            ]),
+                            if (_bulkTarget == 'pyq') ...[
+                              const SizedBox(height: 8),
+                              TextField(controller: _bulkYear, decoration: const InputDecoration(labelText: 'Default PYQ Year Tag', isDense: true, border: OutlineInputBorder())),
+                            ],
+                            const SizedBox(height: 10),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC2185B), padding: const EdgeInsets.symmetric(vertical: 13)),
+                              onPressed: _busy ? null : _pickBulkMcqFile,
+                              icon: const Icon(Icons.upload_file_rounded),
+                              label: const Text('Upload Single .HTML / .PDF / .TXT File'),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(spacing: 8, children: [
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Clipboard.setData(const ClipboardData(text: McqBulkParser.sampleTemplate));
+                                  _msg('Sample format copied! 📄');
+                                },
+                                icon: const Icon(Icons.article_outlined, size: 16),
+                                label: const Text('Copy Sample'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Clipboard.setData(const ClipboardData(text: McqBulkParser.aiFormatterPrompt));
+                                  _msg('AI Formatter Prompt copied! Paste with messy PDFs in Gemini.');
+                                },
+                                icon: const Icon(Icons.auto_awesome, size: 16),
+                                label: const Text('Copy AI Prompt'),
+                              ),
+                            ]),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _bulkCtrl,
+                              maxLines: 5,
+                              decoration: const InputDecoration(
+                                labelText: 'Or Paste Bulk Bilingual MCQs Here',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => _runBulkParse(_bulkCtrl.text),
+                                  child: const Text('Auto-Detect Questions'),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: FilledButton(
+                                  onPressed: _previewParsed.isEmpty ? null : _importParsedMcqs,
+                                  child: Text('Import (${_previewParsed.length})'),
+                                ),
+                              ),
+                            ]),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Currently in ${_sub.code}: Mocks (${(d['mockQuestions'] as List).length}) • PYQs (${(d['pyqQuestions'] as List).length})',
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF880E4F)),
+                            ),
+                            if (_previewParsed.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              const Text('Preview Detected MCQs:', style: TextStyle(fontWeight: FontWeight.bold)),
+                              ..._previewParsed.take(5).map((q) => Card(
+                                child: ListTile(
+                                  dense: true,
+                                  title: Text(q['question'], maxLines: 2, overflow: TextOverflow.ellipsis),
+                                  subtitle: Text('Ans: Option ${String.fromCharCode(65 + (q['correctIndex'] as int))} • Hindi: ${q['questionHi'] != null ? "Yes ✓" : "No"}'),
+                                ),
+                              )),
+                            ],
+                          ],
                         ),
-                      )),
-                    ],
-                  ),
-                  ListView(
-                    padding: const EdgeInsets.all(14),
-                    children: [
-                      Row(children: [
-                        ChoiceChip(label: const Text('English'), selected: !_noteHi, onSelected: (_) => setState(() { _noteHi = false; _syncNote(); })),
-                        const SizedBox(width: 8),
-                        ChoiceChip(label: const Text('हिंदी'), selected: _noteHi, onSelected: (_) => setState(() { _noteHi = true; _syncNote(); })),
-                      ]),
-                      Wrap(spacing: 6, children: [
-                        ActionChip(label: const Text('+ Heading'), onPressed: () => _ins('<h3 style="color:#880E4F;">Heading</h3>\n')),
-                        ActionChip(label: const Text('+ Bullets'), onPressed: () => _ins('<ul><li><b>Point:</b> Text</li></ul>\n')),
-                        ActionChip(label: const Text('+ Tip'), onPressed: () => _ins('<div style="background:#FFF0F5;border-left:4px solid #C2185B;padding:10px;border-radius:10px;"><b>Tip:</b> Point</div>\n')),
-                        ActionChip(label: const Text('+ Trick'), onPressed: () => _ins('<details style="background:#F3E5F5;padding:10px;border-radius:10px;"><summary><b>Tap for Trick</b></summary><p>Answer</p></details>\n')),
-                      ]),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _nCtrl,
-                        maxLines: 6,
-                        onChanged: (v) { d[_noteHi ? 'notesHtmlHi' : 'notesHtml'] = v; _saveLocal(); setState(() {}); },
-                        decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Write notes here...'),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text('Live Preview:', style: TextStyle(fontWeight: FontWeight.bold)),
-                      Container(
-                        margin: const EdgeInsets.only(top: 6),
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(color: Colors.white, border: Border.all(color: const Color(0xFFF3D1E0)), borderRadius: BorderRadius.circular(12)),
-                        child: HtmlWidget(_nCtrl.text.isEmpty ? '<p>Preview...</p>' : _nCtrl.text),
                       ),
                     ],
                   ),
-                  ListView(
-                    padding: const EdgeInsets.all(14),
+
+                  // TAB 2: VIDEOS & NOTES
+                  Column(
                     children: [
-                      Row(children: [
-                        Expanded(child: DropdownButton<String>(isExpanded: true, value: _qCat, items: const [DropdownMenuItem(value: 'mock', child: Text('Mock')), DropdownMenuItem(value: 'pyq', child: Text('PYQ'))], onChanged: (v) => setState(() => _qCat = v!))),
-                        const SizedBox(width: 8),
-                        Expanded(child: DropdownButton<String>(isExpanded: true, value: _qType, items: const [DropdownMenuItem(value: 'mcq', child: Text('MCQ')), DropdownMenuItem(value: 'assertionReason', child: Text('Assertion-Reason')), DropdownMenuItem(value: 'statement', child: Text('Statement I & II'))], onChanged: (v) => setState(() => _qType = v!))),
-                      ]),
-                      if (_qCat == 'pyq') TextField(controller: _qYr, decoration: const InputDecoration(labelText: 'Year Tag', border: OutlineInputBorder())),
-                      const SizedBox(height: 8),
-                      TextField(controller: _qEn, maxLines: 2, decoration: const InputDecoration(labelText: 'Question (EN)', border: OutlineInputBorder())),
-                      const SizedBox(height: 8),
-                      TextField(controller: _qHi, maxLines: 2, decoration: const InputDecoration(labelText: 'प्रश्न (हिंदी)', border: OutlineInputBorder())),
-                      if (_qType != 'mcq') ...[
-                        const SizedBox(height: 8),
-                        TextField(controller: _qA, decoration: const InputDecoration(labelText: 'Assertion (A) / Statement I', border: OutlineInputBorder())),
-                        const SizedBox(height: 8),
-                        TextField(controller: _qR, decoration: const InputDecoration(labelText: 'Reason (R) / Statement II', border: OutlineInputBorder())),
-                      ],
-                      const SizedBox(height: 8),
-                      ...List.generate(4, (i) => Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(children: [
-                          Expanded(child: TextField(controller: _opts[i], decoration: InputDecoration(labelText: '${String.fromCharCode(65 + i)} (EN)', border: const OutlineInputBorder()))),
-                          const SizedBox(width: 6),
-                          Expanded(child: TextField(controller: _optsHi[i], decoration: InputDecoration(labelText: '${String.fromCharCode(65 + i)} (हिं)', border: const OutlineInputBorder()))),
-                        ]),
-                      )),
-                      DropdownButton<int>(isExpanded: true, value: _qCor, items: List.generate(4, (i) => DropdownMenuItem(value: i, child: Text('Correct: Option ${String.fromCharCode(65 + i)}'))), onChanged: (v) => setState(() => _qCor = v!)),
-                      TextField(controller: _qEx, decoration: const InputDecoration(labelText: 'Explanation (EN)', border: OutlineInputBorder())),
-                      const SizedBox(height: 6),
-                      TextField(controller: _qExHi, decoration: const InputDecoration(labelText: 'व्याख्या (हिंदी)', border: OutlineInputBorder())),
-                      const SizedBox(height: 10),
-                      FilledButton.icon(onPressed: _addQ, icon: const Icon(Icons.add), label: const Text('Add Question')),
-                      const SizedBox(height: 8),
-                      Text('Saved → Mocks: ${(d['mockQuestions'] as List).length} • PYQs: ${(d['pyqQuestions'] as List).length}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      _topicPickerBar(),
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.all(14),
+                          children: [
+                            const Text('Add YouTube Video', style: TextStyle(fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 6),
+                            TextField(controller: _vT, decoration: const InputDecoration(labelText: 'Video Title', isDense: true, border: OutlineInputBorder())),
+                            const SizedBox(height: 6),
+                            TextField(controller: _vU, decoration: const InputDecoration(labelText: 'YouTube Link or ID', isDense: true, border: OutlineInputBorder())),
+                            const SizedBox(height: 6),
+                            FilledButton.icon(onPressed: _addVid, icon: const Icon(Icons.add), label: const Text('Add Video')),
+                            ...(d['videos'] as List).asMap().entries.map((e) => Card(
+                              child: ListTile(
+                                dense: true,
+                                title: Text(e.value['title']),
+                                subtitle: Text('ID: ${e.value['youtubeVideoId']}'),
+                                trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () { (d['videos'] as List).removeAt(e.key); _saveLocal(); setState(() {}); }),
+                              ),
+                            )),
+                            const Divider(height: 24),
+                            Row(children: [
+                              ChoiceChip(label: const Text('EN Notes'), selected: !_noteHi, onSelected: (_) => setState(() { _noteHi = false; _syncNote(); })),
+                              const SizedBox(width: 8),
+                              ChoiceChip(label: const Text('हिंदी Notes'), selected: _noteHi, onSelected: (_) => setState(() { _noteHi = true; _syncNote(); })),
+                              const Spacer(),
+                              OutlinedButton.icon(onPressed: _pickHtmlForNotes, icon: const Icon(Icons.upload_file, size: 16), label: const Text('Upload File')),
+                            ]),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _nCtrl,
+                              maxLines: 6,
+                              onChanged: (v) { d[_noteHi ? 'notesHtmlHi' : 'notesHtml'] = v; _saveLocal(); setState(() {}); },
+                              decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Type or upload notes file...'),
+                            ),
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(color: Colors.white, border: Border.all(color: const Color(0xFFF3D1E0)), borderRadius: BorderRadius.circular(12)),
+                              child: HtmlWidget(_nCtrl.text.isEmpty ? '<p>Notes Preview...</p>' : _nCtrl.text),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
+
+                  // TAB 3: FULL APP DESIGN, COLORS, FONTS, TEXTS & TAB NAMES
+                  TeacherDesignTab(
+                    config: _appConfig,
+                    onChanged: (next) {
+                      setState(() => _appConfig = next);
+                      _saveLocal();
+                    },
+                  ),
+
+                  // TAB 4: CREATE NEW CUSTOM TABS
+                  TeacherCustomTabsTab(
+                    config: _appConfig,
+                    onChanged: (next) {
+                      setState(() => _appConfig = next);
+                      _saveLocal();
+                    },
+                  ),
+
+                  // TAB 5: PREMIUM TEST SERIES
                   ListView(
                     padding: const EdgeInsets.all(14),
                     children: [
-                      DropdownButton<String>(isExpanded: true, value: _packId, items: const [
-                        DropdownMenuItem(value: 'homesci_special_pyq_pdf', child: Text('10-Year PYQ Pack (₹199)')),
-                        DropdownMenuItem(value: 'homesci_special_mock_series', child: Text('JRF Mock Series (₹299)')),
-                        DropdownMenuItem(value: 'homesci_complete_jrf_combo', child: Text('Complete Combo (₹399)')),
-                      ], onChanged: (v) => setState(() => _packId = v!)),
+                      DropdownButton<String>(
+                        isExpanded: true,
+                        value: _packId,
+                        items: const [
+                          DropdownMenuItem(value: 'homesci_special_pyq_pdf', child: Text('10-Year PYQ Pack (₹199)')),
+                          DropdownMenuItem(value: 'homesci_special_mock_series', child: Text('JRF Mock Series (₹299)')),
+                          DropdownMenuItem(value: 'homesci_complete_jrf_combo', child: Text('Complete Combo (₹399)')),
+                        ],
+                        onChanged: (v) => setState(() => _packId = v!),
+                      ),
                       const SizedBox(height: 8),
-                      TextField(controller: _pT, decoration: const InputDecoration(labelText: 'Study Guide Title', border: OutlineInputBorder())),
+                      OutlinedButton.icon(onPressed: _pickHtmlForPaid, icon: const Icon(Icons.upload_file), label: const Text('Pick .HTML Study Guide File')),
+                      const SizedBox(height: 8),
+                      TextField(controller: _pT, decoration: const InputDecoration(labelText: 'Study Guide Title', isDense: true, border: OutlineInputBorder())),
                       const SizedBox(height: 8),
                       TextField(controller: _pB, maxLines: 4, decoration: const InputDecoration(labelText: 'Guide Content', border: OutlineInputBorder())),
                       const SizedBox(height: 8),
-                      FilledButton(onPressed: () {
-                        if (_pT.text.trim().isEmpty || _pB.text.trim().isEmpty) return;
-                        (p['htmlModules'] as List).add({'title': _pT.text.trim(), 'subtitle': 'Premium Guide', 'htmlContent': _pB.text.trim()});
-                        _pT.clear(); _pB.clear(); _saveLocal(); setState(() {}); _msg('Guide added! 💎');
-                      }, child: const Text('+ Add Study Guide')),
+                      FilledButton(
+                        onPressed: () {
+                          if (_pT.text.trim().isEmpty || _pB.text.trim().isEmpty) return;
+                          (p['htmlModules'] as List).add({'title': _pT.text.trim(), 'subtitle': 'Premium Guide', 'htmlContent': _pB.text.trim()});
+                          _pT.clear(); _pB.clear(); _saveLocal(); setState(() {}); _msg('Guide added! 💎');
+                        },
+                        child: const Text('+ Add Study Guide'),
+                      ),
                       const Divider(height: 22),
-                      TextField(controller: _pdfT, decoration: const InputDecoration(labelText: 'PDF Title', border: OutlineInputBorder())),
+                      TextField(controller: _pdfT, decoration: const InputDecoration(labelText: 'PDF Title', isDense: true, border: OutlineInputBorder())),
                       const SizedBox(height: 8),
-                      TextField(controller: _pdfU, decoration: const InputDecoration(labelText: 'PDF Link', border: OutlineInputBorder())),
+                      TextField(controller: _pdfU, decoration: const InputDecoration(labelText: 'PDF Link', isDense: true, border: OutlineInputBorder())),
                       const SizedBox(height: 8),
-                      FilledButton(onPressed: () {
-                        if (_pdfT.text.trim().isEmpty || _pdfU.text.trim().isEmpty) return;
-                        (p['pdfs'] as List).add({'title': _pdfT.text.trim(), 'subtitle': 'PDF', 'pdfUrl': _pdfU.text.trim()});
-                        _pdfT.clear(); _pdfU.clear(); _saveLocal(); setState(() {}); _msg('PDF added! 📕');
-                      }, child: const Text('+ Add PDF Link')),
+                      FilledButton(
+                        onPressed: () {
+                          if (_pdfT.text.trim().isEmpty || _pdfU.text.trim().isEmpty) return;
+                          (p['pdfs'] as List).add({'title': _pdfT.text.trim(), 'subtitle': 'PDF', 'pdfUrl': _pdfU.text.trim()});
+                          _pdfT.clear(); _pdfU.clear(); _saveLocal(); setState(() {}); _msg('PDF added! 📕');
+                        },
+                        child: const Text('+ Add PDF Link'),
+                      ),
                     ],
                   ),
                 ],
               ),
             ),
+
             SafeArea(
               top: false,
               child: Container(
@@ -487,7 +650,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                   style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32), padding: const EdgeInsets.symmetric(vertical: 13)),
                   onPressed: _busy ? null : _publishLive,
                   icon: Icon(_busy ? Icons.hourglass_top : Icons.rocket_launch_rounded),
-                  label: Text(_busy ? 'Publishing...' : 'Publish LIVE to Student App 🚀', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  label: Text(_busy ? 'Working...' : 'Publish EVERYTHING Live 🚀', style: const TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ),
             ),
