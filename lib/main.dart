@@ -174,7 +174,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       ConfigScope.controllerOf(context).syncFromCloud();
       AppScope.of(context).syncFromCloud();
-      BillingScope.of(context).syncPacksFromCloud();
+      final billing = BillingScope.of(context);
+      billing.syncPacksFromCloud();
+      final ses = SessionScope.of(context);
+      if (ses.isLoggedIn && ses.userGmail != null) {
+        billing.refreshEntitlements(email:ses.userGmail!,name:ses.displayName,batch:ses.selectedBatchTitle??'');
+      }
     }
   }
 

@@ -13,6 +13,7 @@ import 'teacher_design_tabs.dart';
 import 'ai_doubt_service.dart';
 import 'growth_and_leaderboard.dart';
 import 'pilot_backend.dart';
+import 'staging_orders.dart';
 
 const _owner = 'homesciencewithsimmee';
 const _repo = 'homesci-bloom';
@@ -70,7 +71,10 @@ class _TeacherLoginGateState extends State<_TeacherLoginGate> {
   }
   @override
   Widget build(BuildContext context) {
-    if (_allowed) return const TeacherAdminHome();
+    if (_allowed) return TeacherAdminHome(onSignOut: () async {
+      setState(() => _allowed = false);
+      await PilotBackend.signOut();
+    });
     return Scaffold(
       appBar: AppBar(title: const Text('Simmee Teacher • Test')),
       body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
@@ -88,7 +92,8 @@ class _TeacherLoginGateState extends State<_TeacherLoginGate> {
 }
 
 class TeacherAdminHome extends StatefulWidget {
-  const TeacherAdminHome({super.key});
+  final Future<void> Function()? onSignOut;
+  const TeacherAdminHome({super.key, this.onSignOut});
   @override
   State<TeacherAdminHome> createState() => _TeacherAdminHomeState();
 }
@@ -122,19 +127,22 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     _loadLocal();
   }
 
+  final String _draftKey = 'teacher_draft_v3:${Uri.encodeComponent(PilotBackend.email ?? "signed-out")}';
+
   Future<void> _loadLocal() async {
     final p = await SharedPreferences.getInstance();
     await p.remove('teacher_gh_token');
-    final raw = p.getString('teacher_draft_json');
-    if (raw != null) _mergeJson(raw);
     if (!mounted) return;
+    final raw = p.getString(_draftKey);
+    if (raw != null) _mergeJson(raw);
     _syncNote();
     setState(() {});
   }
 
   Future<void> _saveLocal() async {
+    final draft = _buildJson();
     final p = await SharedPreferences.getInstance();
-    await p.setString('teacher_draft_json', _buildJson());
+    await p.setString(_draftKey, draft);
   }
 
   Map<String, dynamic> _curSub() => _subStore.putIfAbsent(_sub.id, () => {
@@ -214,14 +222,18 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   }
 
   Future<void> _loadLive() async {
+    final proceed = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Load live content?'),content:const Text('Matching draft topics may be replaced. Copy your draft JSON first if you need a backup.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Load'))]));
+    if (!mounted || proceed != true) return;
     setState(() => _busy = true);
     try {
       final r = await http
           .get(Uri.parse('$_rawUrl?v=${DateTime.now().millisecondsSinceEpoch}'))
           .timeout(const Duration(seconds: 12));
+      if (!mounted) return;
       if (r.statusCode == 200) {
         _mergeJson(r.body);
         await _saveLocal();
+        if (!mounted) return;
         _syncNote();
         _msg('Loaded live student app settings & content! ☁️');
       } else {
@@ -416,7 +428,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   Widget build(BuildContext context) {
     final d = _curSub(), p = _curPack();
     return DefaultTabController(
-      length: 7,
+      length: 8,
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: const Color(0xFF880E4F),
@@ -425,14 +437,14 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
           actions: [
             IconButton(tooltip: 'Load Live', icon: const Icon(Icons.cloud_download_rounded), onPressed: _busy ? null : _loadLive),
             IconButton(
-              tooltip: 'Copy JSON',
+              tooltip: 'Copy draft JSON for review',
               icon: const Icon(Icons.copy_rounded),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: _buildJson()));
-                _msg('JSON copied! 📋');
+                _msg('Draft JSON copied. Review before publishing; do not upload private paid content.');
               },
             ),
-            IconButton(tooltip: 'Token', icon: const Icon(Icons.key_rounded), onPressed: _tokenDialog),
+            IconButton(tooltip:'Sign out',icon:const Icon(Icons.logout),onPressed:widget.onSignOut),
           ],
           bottom: const TabBar(
             isScrollable: true,
@@ -447,6 +459,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
               Tab(text: '💎 Premium'),
               Tab(text: '💬 Doubts'),
               Tab(text: '👥 Students'),
+              Tab(text: '🧾 Test Orders'),
             ],
           ),
         ),
@@ -659,6 +672,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                   ),
                   TeacherLiveDoubtsTab(apiUrl: PilotBackend.endpoint),
                   TeacherStudentsTab(apiUrl: PilotBackend.endpoint),
+                  const StagingOrdersTab(teacher:true),
                 ],
               ),
             ),

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'pilot_backend.dart';
+import 'staging_orders.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -224,30 +225,26 @@ class PremiumBillingController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<bool> launchUpiPayment(SpecialTestPack pack) async {
-    final prefs = await SharedPreferences.getInstance();
-    String liveUpi = educatorUpiId;
-    try {
-      final rawCfg = prefs.getString('simmee_cached_app_config_v1');
-      if (rawCfg != null) {
-        final u = (jsonDecode(rawCfg)['upiId'] ?? '').toString().trim();
-        if (u.isNotEmpty) liveUpi = u;
-      }
-    } catch (_) {}
+  // Staging never launches a real payment.
+  Future<bool> launchUpiPayment(SpecialTestPack pack) async => false;
 
-    final upiUri = Uri(
-      scheme: 'upi',
-      host: 'pay',
-      queryParameters: {
-        'pa': liveUpi,
-        'pn': educatorPayeeName,
-        'tn': pack.title,
-        'am': pack.priceAmount.toString(),
-        'cu': 'INR',
-      },
-    );
-    return launchUrl(upiUri, mode: LaunchMode.externalApplication);
+  Future<bool> refreshEntitlements({required String email, required String name, required String batch}) async {
+    if (PilotBackend.email != email) return false;
+    try {
+      final r = await PilotBackend.post({'action':'register_student','email':email,'name':name,'batch':batch});
+      if (r['ok'] != true || PilotBackend.email != email) return false;
+      final packs = List<String>.from(r['unlockedPacks'] as List);
+      final prefs = await SharedPreferences.getInstance();
+      if (PilotBackend.email != email) return false;
+      await prefs.setStringList('premium_v3:${Uri.encodeComponent(email)}',packs);
+      if (PilotBackend.email != email) return false;
+      _unlockOwner = email;
+      _unlockedProductIds..clear()..addAll(packs);
+      notifyListeners();
+      return true;
+    } catch (_) { return false; }
   }
+
 }
 
 class BillingScope extends InheritedNotifier<PremiumBillingController> {
@@ -295,96 +292,19 @@ class _SpecialTestSeriesStoreScreenState
   }
 
   Future<void> _startBuyFlow(SpecialTestPack pack, bool hi) async {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Test app: real payments are disabled until payment verification is ready.')));
+    final created = await showDialog<bool>(context:context, barrierDismissible:false, builder: (_) => StagingOrderDialog(productId:pack.productId,title:pack.title,amount:pack.priceAmount));
+    if (mounted && created == true) {
+      _tabCtrl.animateTo(1);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Test order submitted. No money was collected.')));
+    }
   }
 
-  void _showPaymentConfirmDialog(SpecialTestPack pack, bool hi) {
-    final utrCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: Text(hi ? 'भुगतान की पुष्टि करें 🧾' : 'Confirm Payment & Get Bill 🧾'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              hi
-                  ? '${pack.title} (${pack.priceLabel}) का भुगतान पूरा होने के बाद अपना 12-अंकों का UPI UTR नंबर डालें:'
-                  : 'After paying ${pack.priceLabel} for ${pack.title}, enter your 12-digit UPI Ref / UTR number for instant verification:',
-              style: const TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: utrCtrl,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: hi ? 'UPI Ref / UTR नंबर' : 'UPI Ref / UTR Number',
-                hintText: 'e.g., 634218904512',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(hi ? 'रद्द करें' : 'Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: pack.accentColor),
-            onPressed: () async {
-              final utr = utrCtrl.text.trim();
-              final email =
-                  SessionScope.of(context).userGmail ?? 'student@gmail.com';
-              final order = OrderRecord(
-                orderId:
-                    '#SIM-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
-                productId: pack.productId,
-                packTitle: pack.title,
-                amountInr: pack.priceAmount,
-                utrNumber: utr,
-                dateTime: OrderHistoryStore.nowFormatted(),
-                studentEmail: email,
-                status: 'submitted',
-              );
-              await OrderHistoryStore.saveOrder(order);
-
-              // Notify Simmee Ma'am's live inbox with Order ID & UTR!
-              final apiUrl = ConfigScope.of(context).doubtApiUrl;
-              if (apiUrl.isNotEmpty) {
-                AiDoubtApi.submitToTeacher(
-                  url: apiUrl,
-                  studentEmail: email,
-                  topic: '🧾 NEW ORDER: ${pack.title} (${pack.priceLabel})',
-                  question:
-                      'Order: ${order.orderId} | UTR: ${utr.isEmpty ? "Not entered" : utr} | Pack ID: ${pack.productId}',
-                  aiAnswer: 'Verify UPI & unlock in Students tab',
-                );
-              }
-
-              if (!ctx.mounted) return;
-              Navigator.pop(ctx);
-              Navigator.push(
-                context,
-                FloralPageRoute(
-                  page: PurchaseSuccessScreen(
-                    order: order,
-                    isUnlockedNow:
-                        BillingScope.of(context).isPackUnlocked(pack.productId),
-                  ),
-                ),
-              );
-            },
-            child: Text(hi ? 'पुष्टि करें 🎉' : 'Confirm & Get Bill 🎉'),
-          ),
-        ],
-      ),
-    );
+  Future<void> _refreshAccess() async {
+    final ses = SessionScope.of(context);
+    final email = ses.userGmail;
+    if (email == null) return;
+    final ok = await BillingScope.of(context).refreshEntitlements(email:email,name:ses.displayName,batch:ses.selectedBatchTitle??'');
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Access refreshed from the server.':'Could not refresh access. Please retry.')));
   }
 
   @override
@@ -452,6 +372,8 @@ class _SpecialTestSeriesStoreScreenState
                     ),
                   ),
                   const SizedBox(height: 14),
+                  const Text('STAGING TEST • No real payments', style: TextStyle(fontWeight:FontWeight.bold)),
+                  OutlinedButton.icon(onPressed: _refreshAccess, icon: const Icon(Icons.refresh), label: const Text('Refresh approved access')),
                   ...billing.packs.asMap().entries.map((entry) {
                     final pack = entry.value;
                     final unlocked = billing.isPackUnlocked(pack.productId);
@@ -560,7 +482,7 @@ class _SpecialTestSeriesStoreScreenState
                                         ),
                                         onPressed: () => _startBuyFlow(pack, hi),
                                         child: Text(
-                                          AppStrings.t('buy', hi),
+                                          hi ? 'टेस्ट ऑर्डर' : 'Create test order',
                                           style: const TextStyle(
                                             fontSize: 15.5,
                                             fontWeight: FontWeight.bold,
@@ -578,13 +500,10 @@ class _SpecialTestSeriesStoreScreenState
               ),
 
               // TAB 2: MY ORDERS & BILL HISTORY
-              MyOrdersHistoryTab(
-                isUnlockedChecker: billing.isPackUnlocked,
-                onOpenHelpTab: () => _tabCtrl.animateTo(2),
-              ),
+              const StagingOrdersTab(teacher:false),
 
               // TAB 3: CUSTOMER PAYMENT HELP
-              const PaymentCustomerHelpTab(),
+              const Center(child: Padding(padding:EdgeInsets.all(24),child:Text('This is a staging build. Do not pay or enter bank transaction details. Test order approval is not bank verification.'))),
             ],
           ),
         ),
@@ -610,6 +529,7 @@ class UnlockedPackScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final billing = BillingScope.of(context);
+    if (!billing.isPackUnlocked(pack.productId)) return Scaffold(appBar:AppBar(title:Text(pack.title)),body:const Center(child:Text('Access is locked. Return to the store and refresh approval.')));
     final isCombo = pack.productId == 'homesci_complete_jrf_combo';
     final allGuides = isCombo
         ? billing.packs.expand((p) => p.guides).toList()
