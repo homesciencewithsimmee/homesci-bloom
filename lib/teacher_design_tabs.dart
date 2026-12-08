@@ -29,7 +29,8 @@ class _TeacherDesignTabState extends State<TeacherDesignTab> {
     ('Peach Gold', '#C62828', '#EF6C00', '#FFF8F4'),
   ];
 
-  late final TextEditingController _nameEn, _nameHi, _annEn, _annHi, _upi;
+  late final TextEditingController _nameEn, _nameHi, _annEn, _annHi;
+  late final TextEditingController _upi, _doubtUrl;
   late final TextEditingController _tHomeEn, _tHomeHi, _tCutEn, _tCutHi;
   late final TextEditingController _tPracEn, _tPracHi, _tSerEn, _tSerHi;
 
@@ -42,6 +43,7 @@ class _TeacherDesignTabState extends State<TeacherDesignTab> {
     _annEn = TextEditingController(text: c.announcementEn);
     _annHi = TextEditingController(text: c.announcementHi);
     _upi = TextEditingController(text: c.upiId);
+    _doubtUrl = TextEditingController(text: c.doubtApiUrl);
     _tHomeEn = TextEditingController(text: c.tabHomeEn);
     _tHomeHi = TextEditingController(text: c.tabHomeHi);
     _tCutEn = TextEditingController(text: c.tabCutoffEn);
@@ -82,6 +84,7 @@ class _TeacherDesignTabState extends State<TeacherDesignTab> {
         tabSeriesEn: _tSerEn.text.trim(),
         tabSeriesHi: _tSerHi.text.trim(),
         upiId: _upi.text.trim(),
+        doubtApiUrl: _doubtUrl.text.trim(),
         showCutoffTab: showCutoffTab ?? c.showCutoffTab,
         showBouncingEmojis: showBouncingEmojis ?? c.showBouncingEmojis,
         customTabs: c.customTabs,
@@ -177,15 +180,16 @@ class _TeacherDesignTabState extends State<TeacherDesignTab> {
         const Divider(height: 22),
 
         const Text(
-          '3. App Name, Announcement Banner & UPI ID',
+          '3. AI Doubt Bot Link, App Name, Banner & UPI',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
         ),
         const SizedBox(height: 8),
+        _box(_doubtUrl, '✨ AI Bot & Live Doubts URL (https://script.google.com/.../exec)'),
         _box(_nameEn, 'App Name (English)'),
         _box(_nameHi, 'App Name (हिंदी)'),
-        _box(_annEn, 'Home Announcement Banner (English — leave blank to hide)'),
+        _box(_annEn, 'Home Announcement Banner (English)'),
         _box(_annHi, 'Home Announcement Banner (हिंदी)'),
-        _box(_upi, 'Your UPI ID for Buy Button (e.g., simmee@okaxis)'),
+        _box(_upi, 'Your UPI ID for Buy Button'),
         const Divider(height: 22),
 
         const Text(
@@ -268,6 +272,34 @@ class _TeacherCustomTabsTabState extends State<TeacherCustomTabsTab> {
     });
   }
 
+  RemoteAppConfig _copyWithTabs(List<CustomTabItem> next) {
+    final c = widget.config;
+    return RemoteAppConfig(
+      primaryHex: c.primaryHex,
+      secondaryHex: c.secondaryHex,
+      bgHex: c.bgHex,
+      fontStyle: c.fontStyle,
+      fontScale: c.fontScale,
+      appNameEn: c.appNameEn,
+      appNameHi: c.appNameHi,
+      announcementEn: c.announcementEn,
+      announcementHi: c.announcementHi,
+      tabHomeEn: c.tabHomeEn,
+      tabHomeHi: c.tabHomeHi,
+      tabCutoffEn: c.tabCutoffEn,
+      tabCutoffHi: c.tabCutoffHi,
+      tabPracticeEn: c.tabPracticeEn,
+      tabPracticeHi: c.tabPracticeHi,
+      tabSeriesEn: c.tabSeriesEn,
+      tabSeriesHi: c.tabSeriesHi,
+      upiId: c.upiId,
+      doubtApiUrl: c.doubtApiUrl,
+      showCutoffTab: c.showCutoffTab,
+      showBouncingEmojis: c.showBouncingEmojis,
+      customTabs: next,
+    );
+  }
+
   void _addTab() {
     if (_tEn.text.trim().isEmpty || _cEn.text.trim().isEmpty) return;
     final item = CustomTabItem(
@@ -278,32 +310,7 @@ class _TeacherCustomTabsTabState extends State<TeacherCustomTabsTab> {
       contentEn: _cEn.text.trim(),
       contentHi: _cHi.text.trim(),
     );
-    final c = widget.config;
-    widget.onChanged(
-      RemoteAppConfig(
-        primaryHex: c.primaryHex,
-        secondaryHex: c.secondaryHex,
-        bgHex: c.bgHex,
-        fontStyle: c.fontStyle,
-        fontScale: c.fontScale,
-        appNameEn: c.appNameEn,
-        appNameHi: c.appNameHi,
-        announcementEn: c.announcementEn,
-        announcementHi: c.announcementHi,
-        tabHomeEn: c.tabHomeEn,
-        tabHomeHi: c.tabHomeHi,
-        tabCutoffEn: c.tabCutoffEn,
-        tabCutoffHi: c.tabCutoffHi,
-        tabPracticeEn: c.tabPracticeEn,
-        tabPracticeHi: c.tabPracticeHi,
-        tabSeriesEn: c.tabSeriesEn,
-        tabSeriesHi: c.tabSeriesHi,
-        upiId: c.upiId,
-        showCutoffTab: c.showCutoffTab,
-        showBouncingEmojis: c.showBouncingEmojis,
-        customTabs: [...c.customTabs, item],
-      ),
-    );
+    widget.onChanged(_copyWithTabs([...widget.config.customTabs, item]));
     _tEn.clear();
     _tHi.clear();
     _cEn.clear();
@@ -311,33 +318,9 @@ class _TeacherCustomTabsTabState extends State<TeacherCustomTabsTab> {
   }
 
   void _deleteTab(int idx) {
-    final c = widget.config;
-    final next = List<CustomTabItem>.from(c.customTabs)..removeAt(idx);
-    widget.onChanged(
-      RemoteAppConfig(
-        primaryHex: c.primaryHex,
-        secondaryHex: c.secondaryHex,
-        bgHex: c.bgHex,
-        fontStyle: c.fontStyle,
-        fontScale: c.fontScale,
-        appNameEn: c.appNameEn,
-        appNameHi: c.appNameHi,
-        announcementEn: c.announcementEn,
-        announcementHi: c.announcementHi,
-        tabHomeEn: c.tabHomeEn,
-        tabHomeHi: c.tabHomeHi,
-        tabCutoffEn: c.tabCutoffEn,
-        tabCutoffHi: c.tabCutoffHi,
-        tabPracticeEn: c.tabPracticeEn,
-        tabPracticeHi: c.tabPracticeHi,
-        tabSeriesEn: c.tabSeriesEn,
-        tabSeriesHi: c.tabSeriesHi,
-        upiId: c.upiId,
-        showCutoffTab: c.showCutoffTab,
-        showBouncingEmojis: c.showBouncingEmojis,
-        customTabs: next,
-      ),
-    );
+    final next = List<CustomTabItem>.from(widget.config.customTabs)
+      ..removeAt(idx);
+    widget.onChanged(_copyWithTabs(next));
   }
 
   @override
