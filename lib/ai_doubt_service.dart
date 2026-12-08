@@ -1,11 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-
-// ==========================================
-// GOOGLE APPS SCRIPT CLIENT (302-REDIRECT SAFE!)
-// ==========================================
 
 class LiveDoubtRecord {
   final String id, date, studentEmail, topic, question, aiAnswer, teacherReply, status;
@@ -41,7 +38,7 @@ class AiDoubtApi {
   ) async {
     final cleanUrl = url.trim();
     if (cleanUrl.isEmpty) {
-      return {'ok': false, 'error': 'AI Bot URL not configured yet.'};
+      return {'ok': false, 'error': 'Doubt service URL not set yet.'};
     }
     var res = await http
         .post(
@@ -49,13 +46,13 @@ class AiDoubtApi {
           headers: const {'Content-Type': 'text/plain; charset=utf-8'},
           body: jsonEncode(body),
         )
-        .timeout(const Duration(seconds: 28));
+        .timeout(const Duration(seconds: 25));
     if (res.statusCode == 302 ||
         res.statusCode == 301 ||
         res.statusCode == 303) {
       final loc = res.headers['location'];
       if (loc != null && loc.isNotEmpty) {
-        res = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 28));
+        res = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 25));
       }
     }
     return jsonDecode(res.body) as Map<String, dynamic>;
@@ -147,7 +144,7 @@ class AiDoubtApi {
 }
 
 // ==========================================
-// STUDENT APP: 24/7 AI BOT + LIVE REPLIES FROM SIMMEE MA'AM
+// STUDENT APP: DOUBT SOLVE 24/7 + MA'AM'S REPLIES (SMOOTH SCROLL!)
 // ==========================================
 
 class StudentAiDoubtSheet extends StatefulWidget {
@@ -190,9 +187,24 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
     super.dispose();
   }
 
+  /// Auto-detects Hindi script (देवनागरी) or Hinglish words in the typed question!
+  bool _looksLikeHindi(String text) {
+    if (RegExp(r'[\u0900-\u097F]').hasMatch(text)) return true;
+    final lower = ' ${text.toLowerCase()} ';
+    const hints = [
+      ' kya ', ' kaise ', ' batao ', ' samjhao ', ' hindi ', ' kaun ',
+      ' kyun ', ' kyon ', ' matlab ', ' hota hai ', ' hoti hai ', ' kise ',
+    ];
+    return hints.any((w) => lower.contains(w));
+  }
+
   Future<void> _askBot() async {
     final q = _qCtrl.text.trim();
     if (q.isEmpty) return;
+    // Drop keyboard immediately so full answer scrolls cleanly!
+    FocusScope.of(context).unfocus();
+    final replyInHindi = _looksLikeHindi(q) || widget.isHindi;
+
     setState(() {
       _askingAi = true;
       _aiReply = null;
@@ -203,7 +215,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
       url: widget.apiUrl,
       topic: widget.topicTag,
       question: q,
-      isHindi: widget.isHindi,
+      isHindi: replyInHindi,
     );
     if (mounted) {
       setState(() {
@@ -236,7 +248,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
           content: Text(
             widget.isHindi
                 ? 'आपका प्रश्न सिम्मी मैम को भेज दिया गया है! ✨'
-                : 'Sent to Simmee Ma\'am! Check the "Ma\'am\'s Replies" tab ✨',
+                : 'Sent to Simmee Ma\'am! Check "Ma\'am\'s Replies" ✨',
           ),
         ),
       );
@@ -261,7 +273,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
   @override
   Widget build(BuildContext context) {
     final hi = widget.isHindi;
-    final sheetH = MediaQuery.of(context).size.height * 0.78;
+    final sheetH = MediaQuery.of(context).size.height * 0.88;
 
     return SizedBox(
       height: sheetH,
@@ -286,7 +298,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                 labelColor: widget.accentColor,
                 indicatorColor: widget.accentColor,
                 tabs: [
-                  Tab(text: hi ? '✨ AI बॉट से पूछें' : '✨ Ask AI Bot (24/7)'),
+                  Tab(text: hi ? 'संदेह समाधान 24/7' : 'Doubt Solve 24/7'),
                   Tab(
                     text:
                         '${hi ? "👩‍🏫 मैम के उत्तर" : "👩‍🏫 Ma\'am\'s Replies"} (${_myDoubts.length})',
@@ -296,106 +308,146 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
               Expanded(
                 child: TabBarView(
                   children: [
-                    // TAB 1: INSTANT AI BOT
-                    ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        Text(
-                          widget.topicTag,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: widget.accentColor,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _qCtrl,
-                          maxLines: 3,
-                          decoration: InputDecoration(
-                            hintText: hi
-                                ? 'अपना संदेह यहाँ लिखें (हिंदी या English)...'
-                                : 'Type your Home Science doubt here...',
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
+                    // TAB 1: SMOOTH SCROLLABLE DOUBT SOLVE 24/7
+                    SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 80),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            widget.topicTag,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: widget.accentColor,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 10),
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: widget.accentColor,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                          onPressed: _askingAi ? null : _askBot,
-                          icon: _askingAi
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    color: Colors.white,
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.auto_awesome_rounded),
-                          label: Text(
-                            _askingAi
-                                ? (hi ? 'AI सोच रहा है...' : 'AI Bot is thinking...')
-                                : (hi ? 'तुरंत AI उत्तर पाएं ✨' : 'Get Instant AI Answer ✨'),
-                          ),
-                        ),
-                        if (_aiReply != null) ...[
-                          const SizedBox(height: 14),
-                          Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFF2F7),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: widget.accentColor.withAlpha(80),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _qCtrl,
+                            maxLines: 3,
+                            decoration: InputDecoration(
+                              hintText: hi
+                                  ? 'अपना संदेह यहाँ लिखें (हिंदी या English)...'
+                                  : 'Type your doubt in English or हिंदी...',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
                               ),
                             ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  hi ? '✨ सिम्मी AI सहायक:' : '✨ Simmee AI Study Bot:',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: widget.accentColor,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                SelectableText(
-                                  _aiReply!,
-                                  style: const TextStyle(fontSize: 14, height: 1.5),
-                                ),
-                              ],
-                            ),
                           ),
-                          const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF6A1B9A),
-                              side: const BorderSide(color: Color(0xFF6A1B9A)),
-                              padding: const EdgeInsets.symmetric(vertical: 11),
+                          const SizedBox(height: 10),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: widget.accentColor,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
-                            onPressed: (_sendingToMaam || _sentToMaam)
-                                ? null
-                                : _sendToMaam,
-                            icon: Icon(
-                              _sentToMaam
-                                  ? Icons.check_circle
-                                  : Icons.person_pin_rounded,
-                            ),
+                            onPressed: _askingAi ? null : _askBot,
+                            icon: _askingAi
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.send_rounded, size: 18),
                             label: Text(
-                              _sentToMaam
-                                  ? (hi ? 'सिम्मी मैम को भेज दिया गया ✓' : 'Sent to Simmee Ma\'am ✓')
-                                  : (hi ? 'अभी भी संदेह है? सिम्मी मैम को भेजें' : 'Still unsure? Send to Simmee Ma\'am'),
+                              _askingAi
+                                  ? (hi ? 'उत्तर तैयार हो रहा है...' : 'Solving...')
+                                  : (hi ? 'भेजें' : 'Send'),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
+                          if (_aiReply != null) ...[
+                            const SizedBox(height: 14),
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF2F7),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: widget.accentColor.withAlpha(80),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        hi ? '✨ उत्तर:' : '✨ Answer:',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: widget.accentColor,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        tooltip: 'Copy',
+                                        icon: const Icon(Icons.copy_rounded, size: 17),
+                                        onPressed: () {
+                                          Clipboard.setData(
+                                            ClipboardData(text: _aiReply!),
+                                          );
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            const SnackBar(
+                                              duration: Duration(seconds: 1),
+                                              content: Text('Answer copied!'),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  // Normal Text so vertical scrolling works 100% smoothly!
+                                  Text(
+                                    _aiReply!,
+                                    style: const TextStyle(
+                                      fontSize: 14.5,
+                                      height: 1.55,
+                                      color: Color(0xFF2D1B2A),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFF6A1B9A),
+                                side: const BorderSide(color: Color(0xFF6A1B9A)),
+                                padding: const EdgeInsets.symmetric(vertical: 11),
+                              ),
+                              onPressed: (_sendingToMaam || _sentToMaam)
+                                  ? null
+                                  : _sendToMaam,
+                              icon: Icon(
+                                _sentToMaam
+                                    ? Icons.check_circle
+                                    : Icons.person_pin_rounded,
+                              ),
+                              label: Text(
+                                _sentToMaam
+                                    ? (hi
+                                        ? 'सिम्मी मैम को भेज दिया गया ✓'
+                                        : 'Sent to Simmee Ma\'am ✓')
+                                    : (hi
+                                        ? 'अभी भी संदेह है? सिम्मी मैम को भेजें'
+                                        : 'Still unsure? Send to Simmee Ma\'am'),
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
 
                     // TAB 2: MA'AM'S LIVE REPLIES
@@ -421,7 +473,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                                       ),
                                     )
                                   : ListView.builder(
-                                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 40),
                                       itemCount: _myDoubts.length,
                                       itemBuilder: (_, i) {
                                         final d = _myDoubts[i];
@@ -430,7 +482,8 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                                           child: Padding(
                                             padding: const EdgeInsets.all(12),
                                             child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
                                               children: [
                                                 Text(
                                                   '${d.topic} • ${d.date}',
@@ -443,7 +496,9 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                                                 const SizedBox(height: 4),
                                                 Text(
                                                   d.question,
-                                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
                                                 ),
                                                 const SizedBox(height: 8),
                                                 Container(
@@ -453,14 +508,15 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                                                     color: d.isAnswered
                                                         ? Colors.green.shade50
                                                         : Colors.amber.shade50,
-                                                    borderRadius: BorderRadius.circular(10),
+                                                    borderRadius:
+                                                        BorderRadius.circular(10),
                                                   ),
                                                   child: Text(
                                                     d.isAnswered
                                                         ? '👩‍🏫 Simmee Ma\'am: ${d.teacherReply}'
                                                         : '⏳ Waiting for Simmee Ma\'am\'s reply...',
                                                     style: TextStyle(
-                                                      fontSize: 13,
+                                                      fontSize: 13.5,
                                                       color: d.isAnswered
                                                           ? Colors.green.shade900
                                                           : Colors.brown.shade800,
@@ -541,7 +597,10 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(d.question, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            Text(
+              d.question,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
             const SizedBox(height: 10),
             TextField(
               controller: ctrl,
@@ -554,7 +613,10 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () async {
               final text = ctrl.text.trim();
@@ -569,7 +631,9 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text(ok ? 'Live reply sent to student! ✨' : 'Reply failed. Check PIN/URL.'),
+                    content: Text(
+                      ok ? 'Live reply sent! ✨' : 'Reply failed. Check URL.',
+                    ),
                   ),
                 );
                 if (ok) _fetchAll();
@@ -589,7 +653,7 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'Paste your Google Apps Script URL in the 🎨 Design tab and tap Publish LIVE first!',
+            'Paste your Apps Script URL in 🎨 Design tab and tap Publish LIVE first!',
             textAlign: TextAlign.center,
           ),
         ),
@@ -633,18 +697,27 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Expanded(
                                       child: Text(
                                         '${d.studentEmail} • ${d.date}',
-                                        style: const TextStyle(fontSize: 11.5, color: Colors.grey),
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: Colors.grey,
+                                        ),
                                       ),
                                     ),
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
                                       decoration: BoxDecoration(
-                                        color: d.isAnswered ? Colors.green.shade100 : Colors.pink.shade100,
+                                        color: d.isAnswered
+                                            ? Colors.green.shade100
+                                            : Colors.pink.shade100,
                                         borderRadius: BorderRadius.circular(12),
                                       ),
                                       child: Text(
@@ -652,26 +725,48 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
                                         style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.bold,
-                                          color: d.isAnswered ? Colors.green.shade900 : Colors.pink.shade900,
+                                          color: d.isAnswered
+                                              ? Colors.green.shade900
+                                              : Colors.pink.shade900,
                                         ),
                                       ),
                                     ),
                                   ],
                                 ),
                                 const SizedBox(height: 4),
-                                Text(d.topic, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF880E4F))),
+                                Text(
+                                  d.topic,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF880E4F),
+                                  ),
+                                ),
                                 const SizedBox(height: 4),
-                                Text(d.question, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                Text(
+                                  d.question,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                                 if (d.isAnswered) ...[
                                   const SizedBox(height: 6),
-                                  Text('Your Reply: ${d.teacherReply}', style: TextStyle(color: Colors.green.shade800, fontSize: 13)),
+                                  Text(
+                                    'Your Reply: ${d.teacherReply}',
+                                    style: TextStyle(
+                                      color: Colors.green.shade800,
+                                      fontSize: 13,
+                                    ),
+                                  ),
                                 ],
                                 const SizedBox(height: 8),
                                 Align(
                                   alignment: Alignment.centerRight,
                                   child: FilledButton.tonal(
                                     onPressed: () => _openReplyBox(d),
-                                    child: Text(d.isAnswered ? 'Edit Reply' : 'Reply Live'),
+                                    child: Text(
+                                      d.isAnswered ? 'Edit Reply' : 'Reply Live',
+                                    ),
                                   ),
                                 ),
                               ],
