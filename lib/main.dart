@@ -29,6 +29,10 @@ Future<void> main() async {
   final appController = StudyAppController();
   final sessionController = UserSessionController();
   final billingController = PremiumBillingController();
+  sessionController.onAccountChanged = (email) async {
+    await appController.loadForAccount(email);
+    await billingController.init();
+  };
 
   await configController.load();
   await appController.load();
@@ -65,7 +69,9 @@ class HomeScienceWithSimmeeApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cfg = ConfigScope.of(context);
+    final session = SessionScope.of(context);
     return MaterialApp(
+      key: ValueKey(session.userGmail ?? 'signed-out'),
       title: cfg.appNameEn,
       debugShowCheckedModeBanner: false,
       scrollBehavior: const FluentScrollBehavior(),

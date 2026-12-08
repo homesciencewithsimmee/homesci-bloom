@@ -106,11 +106,11 @@ class EnhancedSettingsScreen extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(hi ? 'खाता और डेटा हटाएं?' : 'Delete Account & Data?'),
+        title: Text(hi ? 'इस खाते का स्थानीय डेटा हटाएं?' : 'Clear this account’s local data?'),
         content: Text(
           hi
               ? 'यह आपके फ़ोन से आपकी सभी पढ़ाई की प्रगति, मॉक स्कोर, सेव टॉपिक्स और लॉगिन डेटा को स्थायी रूप से हटा देगा।'
-              : 'This will permanently erase all your local study progress, mock history, bookmarks, and sign you out of this device.',
+              : 'Clears this account’s local study records and signs you out. Other accounts and server records are retained.',
         ),
         actions: [
           TextButton(
@@ -127,14 +127,17 @@ class EnhancedSettingsScreen extends StatelessWidget {
     );
     if (ok != true || !context.mounted) return;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    final email = session.userGmail;
+    if (email == null) return;
+    final encoded = Uri.encodeComponent(email);
+    for (final key in prefs.getKeys().where((k) => k.startsWith('study_v3:$encoded:') || k.startsWith('session_v3:$encoded:') || k == 'simmee_order_history_v1_$encoded' || k == 'premium_v3:$encoded').toList()) { await prefs.remove(key); }
     await session.logout();
     if (context.mounted) {
       Navigator.of(context).popUntil((r) => r.isFirst);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            hi ? 'खाता और डेटा हटा दिया गया।' : 'Account & local data deleted.',
+            hi ? 'स्थानीय डेटा हटाया गया। सर्वर रिकॉर्ड सुरक्षित हैं।' : 'Local data cleared; server records retained.',
           ),
         ),
       );
@@ -324,7 +327,7 @@ class EnhancedSettingsScreen extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.delete_forever_rounded, color: Colors.red),
                     title: Text(
-                      hi ? 'मेरा खाता और डेटा हटाएं' : 'Delete My Account & Data',
+                      hi ? 'मेरा स्थानीय डेटा हटाएं' : 'Clear My Local Data',
                       style: const TextStyle(
                         color: Colors.red,
                         fontWeight: FontWeight.w600,

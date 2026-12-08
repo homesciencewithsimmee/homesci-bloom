@@ -174,11 +174,11 @@ class PremiumBillingController extends ChangeNotifier {
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
-    _unlockOwner = prefs.getString('bloom_unlocked_owner');
+    final email = PilotBackend.email;
+    _unlockOwner = email;
     _unlockedProductIds
       ..clear()
-      ..addAll(PilotBackend.email != null && _unlockOwner == PilotBackend.email
-          ? prefs.getStringList(_unlockedKey) ?? [] : <String>[]);
+      ..addAll(email == null ? <String>[] : prefs.getStringList('premium_v3:${Uri.encodeComponent(email)}') ?? <String>[]);
     notifyListeners();
     syncPacksFromCloud();
   }

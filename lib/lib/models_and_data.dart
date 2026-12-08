@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'pilot_backend.dart';
 import 'syllabus_data.dart';
 
 Map<String, dynamic> _decodeJsonInBackground(String body) {
@@ -306,52 +307,63 @@ class StudyAppController extends ChangeNotifier {
     return _dailyQuizDoneDate == today;
   }
 
-  Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    _completedIds
-      ..clear()
-      ..addAll(prefs.getStringList(_completedKey) ?? []);
-    _bookmarkedIds
-      ..clear()
-      ..addAll(prefs.getStringList(_bookmarkedKey) ?? []);
-    _mistakeQuestionIds
-      ..clear()
-      ..addAll(prefs.getStringList(_mistakesKey) ?? []);
-    _lastSubTopicId = prefs.getString(_lastSubKey);
-    _dailyQuizDoneDate = prefs.getString(_dailyDoneKey);
-
-    final rawAttempts = prefs.getString(_attemptsKey);
-    if (rawAttempts != null) {
-      final list = jsonDecode(rawAttempts) as List;
-      _attempts
-        ..clear()
-        ..addAll(list.map((e) => MockAttempt.fromJson(e)));
-    }
-
-    final rawDoubts = prefs.getString(_doubtsKey);
-    if (rawDoubts != null) {
-      final list = jsonDecode(rawDoubts) as List;
-      _doubts
-        ..clear()
-        ..addAll(list.map((e) => StudentDoubt.fromJson(e)));
-    }
-
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    final lastDate = prefs.getString(_lastDateKey);
-    int savedStreak = prefs.getInt(_streakKey) ?? 1;
-    if (lastDate != null && lastDate != today) {
-      final diff =
-          DateTime.parse(today).difference(DateTime.parse(lastDate)).inDays;
-      if (diff == 1) {
-        savedStreak += 1;
-      } else if (diff > 1) {
-        savedStreak = 1;
-      }
-    }
-    _streakDays = savedStreak;
-    await prefs.setInt(_streakKey, _streakDays);
-    await prefs.setString(_lastDateKey, today);
+  String? _owner;
+  SharedPreferences? _prefs;
+  int _generation = 0;
+  String _key(String k) => 'study_v3:${Uri.encodeComponent(_owner!)}:$k';
+  bool get _canWrite => _owner != null && _owner == PilotBackend.email && _prefs != null;
+  Future<void> load() => loadForAccount(null);
+  Future<void> loadForAccount(String? email) async {
+    final generation = ++_generation;
+    _owner = null; _prefs = null;
+    _completedIds.clear(); _bookmarkedIds.clear(); _mistakeQuestionIds.clear();
+    _attempts.clear(); _doubts.clear();
+    _lastSubTopicId = null; _dailyQuizDoneDate = null; _streakDays = 0;
     notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    if (generation != _generation) return;
+    if (email == null) {
+      final cached = prefs.getString('bloom_cached_cloud_json');
+      if (cached != null) {
+        try {
+          final decoded = await compute(_decodeJsonInBackground, cached);
+          if (generation != _generation) return;
+          final updated = <String, SubTopic>{};
+          for (final item in (decoded['subTopics'] as List? ?? [])) {
+            final st = SubTopic.fromJson(item); updated[st.id] = st;
+          }
+          _units = _units.map((u) => SyllabusUnit(unitNumber:u.unitNumber, romanNumeral:u.romanNumeral,title:u.title,titleHi:u.titleHi,shortTitle:u.shortTitle,icon:u.icon,color:u.color,subTopics:u.subTopics.map((st)=>updated[st.id]??st).toList())).toList();
+        } catch (_) {}
+      }
+      if (generation == _generation) notifyListeners();
+      return;
+    }
+    if (PilotBackend.email != email) return;
+    _owner = email; _prefs = prefs;
+    _completedIds.addAll(prefs.getStringList(_key(_completedKey)) ?? []);
+    _bookmarkedIds.addAll(prefs.getStringList(_key(_bookmarkedKey)) ?? []);
+    _mistakeQuestionIds.addAll(prefs.getStringList(_key(_mistakesKey)) ?? []);
+    _lastSubTopicId = prefs.getString(_key(_lastSubKey));
+    _dailyQuizDoneDate = prefs.getString(_key(_dailyDoneKey));
+    for (final item in _safeList(prefs.getString(_key(_attemptsKey)))) {
+      try { _attempts.add(MockAttempt.fromJson(Map<String,dynamic>.from(item as Map))); } catch (_) {}
+    }
+    for (final item in _safeList(prefs.getString(_key(_doubtsKey)))) {
+      try { _doubts.add(StudentDoubt.fromJson(Map<String,dynamic>.from(item as Map))); } catch (_) {}
+    }
+    final today = DateTime.now().toIso8601String().substring(0,10);
+    final last = DateTime.tryParse(prefs.getString(_key(_lastDateKey)) ?? '');
+    final date = DateTime.parse(today);
+    final diff = last == null ? 2 : DateTime.utc(date.year,date.month,date.day).difference(DateTime.utc(last.year,last.month,last.day)).inDays;
+    final saved = prefs.getInt(_key(_streakKey)) ?? 1;
+    _streakDays = diff == 0 ? saved : diff == 1 ? saved + 1 : 1;
+    final w1 = prefs.setInt(_key(_streakKey), _streakDays);
+    final w2 = prefs.setString(_key(_lastDateKey), today);
+    await Future.wait([w1,w2]);
+    if (generation == _generation) notifyListeners();
+  }
+  List<dynamic> _safeList(String? raw) {
+    try { final data = jsonDecode(raw ?? '[]'); return data is List ? data : []; } catch (_) { return []; }
   }
 
   Future<String> syncFromCloud([String? customUrl]) async {
@@ -403,90 +415,97 @@ class StudyAppController extends ChangeNotifier {
   bool isBookmarked(String id) => _bookmarkedIds.contains(id);
 
   Future<void> setLastSubTopic(String subTopicId) async {
+    if (!_canWrite) return;
     _lastSubTopicId = subTopicId;
+    final write = _prefs!.setString(_key(_lastSubKey), subTopicId);
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_lastSubKey, subTopicId);
+    await write;
   }
 
   Future<void> toggleComplete(String id) async {
+    if (!_canWrite) return;
     if (_completedIds.contains(id)) {
       _completedIds.remove(id);
     } else {
       _completedIds.add(id);
     }
+    final write = _prefs!.setStringList(_key(_completedKey), _completedIds.toList());
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_completedKey, _completedIds.toList());
+    await write;
   }
 
   Future<void> toggleBookmark(String id) async {
+    if (!_canWrite) return;
     if (_bookmarkedIds.contains(id)) {
       _bookmarkedIds.remove(id);
     } else {
       _bookmarkedIds.add(id);
     }
+    final write = _prefs!.setStringList(_key(_bookmarkedKey), _bookmarkedIds.toList());
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_bookmarkedKey, _bookmarkedIds.toList());
+    await write;
   }
 
   Future<void> addMistake(String questionId) async {
+    if (!_canWrite) return;
     if (_mistakeQuestionIds.add(questionId)) {
+      final write = _prefs!.setStringList(_key(_mistakesKey), _mistakeQuestionIds.toList());
       notifyListeners();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_mistakesKey, _mistakeQuestionIds.toList());
+      await write;
     }
   }
 
   Future<void> removeMistake(String questionId) async {
+    if (!_canWrite) return;
     if (_mistakeQuestionIds.remove(questionId)) {
+      final write = _prefs!.setStringList(_key(_mistakesKey), _mistakeQuestionIds.toList());
       notifyListeners();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_mistakesKey, _mistakeQuestionIds.toList());
+      await write;
     }
   }
 
   Future<void> recordAttempt(MockAttempt attempt) async {
+    if (!_canWrite) return;
     _attempts.insert(0, attempt);
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _attemptsKey,
+    final write = _prefs!.setString(_key(_attemptsKey),
       jsonEncode(_attempts.map((a) => a.toJson()).toList()),
     );
+    notifyListeners();
+    await write;
   }
 
   Future<void> markDailyQuizDone() async {
+    if (!_canWrite) return;
     final today = DateTime.now().toIso8601String().substring(0, 10);
     _dailyQuizDoneDate = today;
+    final write = _prefs!.setString(_key(_dailyDoneKey), today);
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_dailyDoneKey, today);
+    await write;
   }
 
   Future<void> addDoubt(String topicTag, String text) async {
+    if (!_canWrite) return;
     final today = DateTime.now().toIso8601String().substring(0, 10);
     _doubts.insert(
       0,
       StudentDoubt(topicTag: topicTag, questionText: text, date: today),
     );
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _doubtsKey,
+    final write = _prefs!.setString(_key(_doubtsKey),
       jsonEncode(_doubts.map((d) => d.toJson()).toList()),
     );
+    notifyListeners();
+    await write;
   }
 
   Future<void> removeDoubt(int index) async {
+    if (!_canWrite) return;
+    if (index < 0 || index >= _doubts.length) return;
     _doubts.removeAt(index);
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _doubtsKey,
+    final write = _prefs!.setString(_key(_doubtsKey),
       jsonEncode(_doubts.map((d) => d.toJson()).toList()),
     );
+    notifyListeners();
+    await write;
   }
 
   List<QuizQuestion> get allMistakeQuestions {

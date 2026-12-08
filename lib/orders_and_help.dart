@@ -423,7 +423,7 @@ class _MyOrdersHistoryTabState extends State<MyOrdersHistoryTab> {
         itemCount: _orders.length,
         itemBuilder: (_, i) {
           final o = _orders[i];
-          final unlocked = o.isVerified || widget.isUnlockedChecker(o.productId);
+          final unlocked = o.isVerified;
           return Card(
             margin: const EdgeInsets.only(bottom: 12),
             child: Padding(

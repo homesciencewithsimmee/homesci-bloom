@@ -29,8 +29,7 @@ class GrowthApi {
         final packs = List<String>.from(data['unlockedPacks'] ?? []);
         if (PilotBackend.email != email.trim().toLowerCase()) return [];
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setStringList('bloom_unlocked_packs', packs);
-        await prefs.setString('bloom_unlocked_owner', email.trim().toLowerCase());
+        await prefs.setStringList('premium_v3:${Uri.encodeComponent(email.trim().toLowerCase())}', packs);
         return packs;
       }
     } catch (_) {}

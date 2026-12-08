@@ -104,6 +104,7 @@ class UserSessionController extends ChangeNotifier {
   static const _langKey = 'simmee_lang_is_hi';
   static const _langChosenKey = 'simmee_lang_chosen';
 
+  Future<void> Function(String? email)? onAccountChanged;
   String? _userGmail;
   String? _userName;
   String? _selectedBatchId;
@@ -130,85 +131,55 @@ class UserSessionController extends ChangeNotifier {
     return raw[0].toUpperCase() + raw.substring(1);
   }
 
-  Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    // A saved email is not proof of identity. Require fresh Google sign-in.
-    _userGmail = null;
-    _userName = null;
-    _selectedBatchId = prefs.getString(_batchIdKey);
-    _selectedBatchTitle = prefs.getString(_batchTitleKey);
-    _isHindi = prefs.getBool(_langKey) ?? false;
-    _hasChosenLanguage = prefs.getBool(_langChosenKey) ?? false;
-    notifyListeners();
+  String _key(String key) => 'session_v3:${Uri.encodeComponent(_userGmail!)}:$key';
+  void _reset() {
+    _userGmail = null; _userName = null; _selectedBatchId = null; _selectedBatchTitle = null;
+    _isHindi = false; _hasChosenLanguage = false;
   }
-
+  Future<void> load() async { _reset(); notifyListeners(); }
   Future<void> loginWithGoogleAccount(String email, String? name) async {
-    if (!PilotBackend.signedIn || PilotBackend.email != email.trim().toLowerCase()) {
-      throw StateError('Verified Google login required.');
-    }
+    final normalized = email.trim().toLowerCase();
+    if (PilotBackend.email != normalized) throw StateError('Verified Google login required.');
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getString(_emailKey) != email.trim().toLowerCase()) {
-      _selectedBatchId = null;
-      _selectedBatchTitle = null;
-      _hasChosenLanguage = false;
-      await prefs.remove(_batchIdKey);
-      await prefs.remove(_batchTitleKey);
-      await prefs.remove(_langChosenKey);
-      await prefs.remove(_nameKey);
-      await prefs.remove('bloom_unlocked_packs');
-    }
-    _userGmail = email.trim().toLowerCase();
-    _userName = name?.trim();
-    await prefs.setString(_emailKey, _userGmail!);
+    await onAccountChanged?.call(normalized);
+    if (PilotBackend.email != normalized) throw StateError('Account changed.');
+    _reset();
+    _userGmail = normalized; _userName = name?.trim();
+    _selectedBatchId = prefs.getString(_key(_batchIdKey));
+    _selectedBatchTitle = prefs.getString(_key(_batchTitleKey));
+    _isHindi = prefs.getBool(_key(_langKey)) ?? false;
+    _hasChosenLanguage = prefs.getBool(_key(_langChosenKey)) ?? false;
     notifyListeners();
-    if (_userName != null && _userName!.isNotEmpty) {
-      await prefs.setString(_nameKey, _userName!);
-    }
   }
-
   Future<void> selectBatch(BatchOption batch) async {
-    _selectedBatchId = batch.id;
-    _selectedBatchTitle = batch.titleEn;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_batchIdKey, batch.id);
-    await prefs.setString(_batchTitleKey, batch.titleEn);
+    if (!isLoggedIn) return;
+    final k1 = _key(_batchIdKey), k2 = _key(_batchTitleKey);
+    _selectedBatchId = batch.id; _selectedBatchTitle = batch.titleEn; notifyListeners();
+    final p = await SharedPreferences.getInstance();
+    await p.setString(k1,batch.id); await p.setString(k2,batch.titleEn);
   }
-
   Future<void> setLanguage(bool hindi) async {
-    _isHindi = hindi;
-    _hasChosenLanguage = true;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_langKey, hindi);
-    await prefs.setBool(_langChosenKey, true);
-    MotivationNotificationService.scheduleDailyQuotes(isHindi: hindi);
+    if (!isLoggedIn) return;
+    final k1 = _key(_langKey), k2 = _key(_langChosenKey);
+    _isHindi = hindi; _hasChosenLanguage = true; notifyListeners();
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(k1,hindi); await p.setBool(k2,true);
+    if (isLoggedIn && _key(_langKey)==k1) MotivationNotificationService.scheduleDailyQuotes(isHindi:hindi);
   }
-
   Future<void> clearBatchForSwitch() async {
-    _selectedBatchId = null;
-    _selectedBatchTitle = null;
+    if (!isLoggedIn) return;
+    final k1 = _key(_batchIdKey), k2 = _key(_batchTitleKey);
+    _selectedBatchId = null; _selectedBatchTitle = null; notifyListeners();
+    final p = await SharedPreferences.getInstance(); await p.remove(k1); await p.remove(k2);
+  }
+  Future<void> logout() async {
+    _reset();
+    final signOut = PilotBackend.signOut();
+    await onAccountChanged?.call(null);
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_batchIdKey);
-    await prefs.remove(_batchTitleKey);
+    await signOut;
   }
 
-  Future<void> logout() async {
-    await PilotBackend.signOut();
-    _userGmail = null;
-    _userName = null;
-    _selectedBatchId = null;
-    _selectedBatchTitle = null;
-    _hasChosenLanguage = false;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_emailKey);
-    await prefs.remove(_nameKey);
-    await prefs.remove(_batchIdKey);
-    await prefs.remove(_batchTitleKey);
-    await prefs.remove(_langChosenKey);
-  }
 }
 
 class SessionScope extends InheritedNotifier<UserSessionController> {
