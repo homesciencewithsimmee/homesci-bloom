@@ -9,6 +9,7 @@ on:
       - 'lib/teacher_design_tabs.dart'
       - 'lib/mcq_bulk_parser.dart'
       - 'lib/ai_doubt_service.dart'
+      - 'lib/growth_and_leaderboard.dart'
       - 'lib/remote_app_config.dart'
       - 'lib/syllabus_data.dart'
       - 'pubspec.yaml'
@@ -47,7 +48,7 @@ jobs:
             keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Home Science with Simmee,O=Simmee,C=IN"
           fi
 
-      - name: Collect Code & Wire Live Doubts Tab
+      - name: Collect Code & Wire Doubts + Students Tabs
         run: |
           mkdir -p /tmp/my_code/lib
           find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
@@ -64,18 +65,18 @@ jobs:
           import re
           p = "lib/teacher_admin_app.dart"
           s = open(p, encoding="utf-8").read().replace("\r\n", "\n")
-          if "TeacherLiveDoubtsTab(" not in s:
-              s = s.replace("import 'teacher_design_tabs.dart';", "import 'ai_doubt_service.dart';\nimport 'teacher_design_tabs.dart';", 1)
-              s = s.replace("length: 5,", "length: 6,", 1)
-              s = s.replace("Tab(text: '💎 Premium'),", "Tab(text: '💎 Premium'),\n              Tab(text: '💬 Doubts'),", 1)
+          if "TeacherStudentsTab(" not in s:
+              s = s.replace("import 'teacher_design_tabs.dart';", "import 'ai_doubt_service.dart';\nimport 'growth_and_leaderboard.dart';\nimport 'teacher_design_tabs.dart';", 1)
+              s = s.replace("length: 5,", "length: 7,", 1)
+              s = s.replace("Tab(text: '💎 Premium'),", "Tab(text: '💎 Premium'),\n              Tab(text: '💬 Doubts'),\n              Tab(text: '👥 Students'),", 1)
               s = re.sub(
                   r"(child:\s*const\s*Text\('\+ Add PDF Link'\),\s*\),\s*\],\s*\),)(\s*\],\s*\),\s*\),\s*SafeArea\()",
-                  r"\1\n                  TeacherLiveDoubtsTab(apiUrl: _appConfig.doubtApiUrl),\2",
+                  r"\1\n                  TeacherLiveDoubtsTab(apiUrl: _appConfig.doubtApiUrl),\n                  TeacherStudentsTab(apiUrl: _appConfig.doubtApiUrl),\2",
                   s,
                   count=1,
               )
               open(p, "w", encoding="utf-8").write(s)
-              print("Wired TeacherLiveDoubtsTab!")
+              print("Wired Doubts + Students Tabs!")
           PYEOF
 
       - name: Apply Teacher App Name, Logo & Build Settings
@@ -109,6 +110,6 @@ jobs:
       - name: Publish Teacher Admin APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: teacher-v2.0.${{ github.run_number }}
-          name: Simmee Teacher Admin APK v2.0.${{ github.run_number }}
+          tag_name: teacher-v3.0.${{ github.run_number }}
+          name: Simmee Teacher Admin APK v3.0.${{ github.run_number }}
           files: Simmee-Teacher-Admin.apk
