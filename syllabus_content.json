@@ -1,4 +1,28 @@
 {
+  "appConfig": {
+    "primaryHex": "#C2185B",
+    "secondaryHex": "#7E57C2",
+    "bgHex": "#FDF7FA",
+    "fontStyle": "default",
+    "fontScale": 1.0,
+    "appNameEn": "Home Science with Simmee",
+    "appNameHi": "होम साइंस विद सिम्मी",
+    "announcementEn": "",
+    "announcementHi": "",
+    "tabHomeEn": "Home",
+    "tabHomeHi": "होम",
+    "tabCutoffEn": "Cut-Off",
+    "tabCutoffHi": "कट-ऑफ",
+    "tabPracticeEn": "Practice",
+    "tabPracticeHi": "अभ्यास",
+    "tabSeriesEn": "Test Series",
+    "tabSeriesHi": "टेस्ट सीरीज़",
+    "upiId": "simmee@upi",
+    "doubtApiUrl": "https://script.google.com/macros/s/AKfycbz9phSWz1IYpL47oWrnRZKMo8APhjy-HeElzhdFhZ8l8WcS-nGShVyg6gGUKsIcmXpK/exec",
+    "showCutoffTab": true,
+    "showBouncingEmojis": true,
+    "customTabs": []
+  },
   "subTopics": [
     {
       "id": "u1_s1",
