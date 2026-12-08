@@ -6,6 +6,7 @@ on:
     branches: [ main ]
     paths-ignore:
       - 'syllabus_content.json'
+      - 'privacy.html'
       - 'admin.html'
       - 'admin_syllabus.js'
       - 'lib/teacher_admin_app.dart'
@@ -46,7 +47,7 @@ jobs:
             keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Home Science with Simmee,O=Simmee,C=IN"
           fi
 
-      - name: Auto-Collect Files & Wire AI Doubt Bot + Remote Control
+      - name: Collect Files & Wire All 3 Packs
         run: |
           mkdir -p /tmp/my_code/lib
           find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
@@ -66,16 +67,14 @@ jobs:
           import re
           live_url = "https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json"
 
-          # 1. Wire Live URL & Offline Cache in models_and_data.dart
-          md_path = "lib/models_and_data.dart"
-          md = open(md_path, encoding="utf-8").read().replace("\r\n", "\n")
+          # 1. models_and_data.dart: Live URL + Offline Cache
+          md = open("lib/models_and_data.dart", encoding="utf-8").read().replace("\r\n", "\n")
           md = md.replace("static const String remoteContentUrl = '';", f"static const String remoteContentUrl = '{live_url}';")
-          old_fetch = "      final res =\n          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {"
-          new_fetch = "      final freshUrl = '$url?v=${DateTime.now().millisecondsSinceEpoch}';\n      final res = await http.get(Uri.parse(freshUrl), headers: const {'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {\n        final prefs = await SharedPreferences.getInstance();\n        await prefs.setString('bloom_cached_cloud_json', res.body);"
-          if old_fetch in md:
-              md = md.replace(old_fetch, new_fetch, 1)
-          old_load_end = "    await prefs.setString(_lastDateKey, today);"
-          new_load_end = """    await prefs.setString(_lastDateKey, today);
+          old_f = "      final res =\n          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {"
+          new_f = "      final freshUrl = '$url?v=${DateTime.now().millisecondsSinceEpoch}';\n      final res = await http.get(Uri.parse(freshUrl), headers: const {'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {\n        final prefs = await SharedPreferences.getInstance();\n        await prefs.setString('bloom_cached_cloud_json', res.body);"
+          if old_f in md: md = md.replace(old_f, new_f, 1)
+          old_l = "    await prefs.setString(_lastDateKey, today);"
+          new_l = """    await prefs.setString(_lastDateKey, today);
               final cachedJson = prefs.getString('bloom_cached_cloud_json');
               if (cachedJson != null && cachedJson.isNotEmpty) {
                 try {
@@ -86,165 +85,60 @@ jobs:
                     updated[st.id] = st;
                   }
                   if (updated.isNotEmpty) {
-                    _units = _units.map((u) => SyllabusUnit(
-                      unitNumber: u.unitNumber, romanNumeral: u.romanNumeral,
-                      title: u.title, titleHi: u.titleHi, shortTitle: u.shortTitle,
-                      icon: u.icon, color: u.color,
-                      subTopics: u.subTopics.map((s) => updated[s.id] ?? s).toList(),
-                    )).toList();
+                    _units = _units.map((u) => SyllabusUnit(unitNumber: u.unitNumber, romanNumeral: u.romanNumeral, title: u.title, titleHi: u.titleHi, shortTitle: u.shortTitle, icon: u.icon, color: u.color, subTopics: u.subTopics.map((s) => updated[s.id] ?? s).toList())).toList();
                   }
                 } catch (_) {}
               }"""
-          if "bloom_cached_cloud_json" not in md and old_load_end in md:
-              md = md.replace(old_load_end, new_load_end, 1)
-          open(md_path, "w", encoding="utf-8").write(md)
+          if "bloom_cached_cloud_json" not in md and old_l in md: md = md.replace(old_l, new_l, 1)
+          open("lib/models_and_data.dart", "w", encoding="utf-8").write(md)
 
-          # 2. Wire Live Remote UPI ID & No-Cache Fetch in premium_store.dart
-          ps_path = "lib/premium_store.dart"
-          ps = open(ps_path, encoding="utf-8").read().replace("\r\n", "\n")
-          ps = ps.replace(
-              "await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));",
-              "await http.get(Uri.parse('$url?v=${DateTime.now().millisecondsSinceEpoch}'), headers: const {'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 12));"
-          )
-          old_upi = "    final upiUri = Uri(\n      scheme: 'upi',\n      host: 'pay',\n      queryParameters: {\n        'pa': educatorUpiId,"
-          new_upi = """    final prefs = await SharedPreferences.getInstance();
-              String liveUpi = educatorUpiId;
-              try {
-                final rawCfg = prefs.getString('simmee_cached_app_config_v1');
-                if (rawCfg != null) {
-                  final u = (jsonDecode(rawCfg)['upiId'] ?? '').toString().trim();
-                  if (u.isNotEmpty) liveUpi = u;
-                }
-              } catch (_) {}
-              final upiUri = Uri(
-                scheme: 'upi',
-                host: 'pay',
-                queryParameters: {
-                  'pa': liveUpi,"""
-          if "simmee_cached_app_config_v1" not in ps and old_upi in ps:
-              ps = ps.replace(old_upi, new_upi, 1)
-          open(ps_path, "w", encoding="utf-8").write(ps)
+          # 2. premium_store.dart: Live Remote UPI ID
+          ps = open("lib/premium_store.dart", encoding="utf-8").read().replace("\r\n", "\n")
+          ps = ps.replace("await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));", "await http.get(Uri.parse('$url?v=${DateTime.now().millisecondsSinceEpoch}'), headers: const {'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 12));")
+          old_u = "    final upiUri = Uri(\n      scheme: 'upi',\n      host: 'pay',\n      queryParameters: {\n        'pa': educatorUpiId,"
+          new_u = "    final prefs = await SharedPreferences.getInstance();\n    String liveUpi = educatorUpiId;\n    try { final rawCfg = prefs.getString('simmee_cached_app_config_v1'); if (rawCfg != null) { final u = (jsonDecode(rawCfg)['upiId'] ?? '').toString().trim(); if (u.isNotEmpty) liveUpi = u; } } catch (_) {}\n    final upiUri = Uri(\n      scheme: 'upi',\n      host: 'pay',\n      queryParameters: {\n        'pa': liveUpi,"
+          if "simmee_cached_app_config_v1" not in ps and old_u in ps: ps = ps.replace(old_u, new_u, 1)
+          open("lib/premium_store.dart", "w", encoding="utf-8").write(ps)
 
-          # 3. Wire 24/7 AI Doubt Bot & Remote Emoji Toggle in lecture_screen.dart
-          ls_path = "lib/lecture_screen.dart"
-          ls = open(ls_path, encoding="utf-8").read().replace("\r\n", "\n")
+          # 3. lecture_screen.dart: AI Bot + NTA Palette + Share Score + Report + Leaderboard
+          ls = open("lib/lecture_screen.dart", encoding="utf-8").read().replace("\r\n", "\n")
           if "StudentAiDoubtSheet(" not in ls:
-              ls = ls.replace("import 'models_and_data.dart';", "import 'ai_doubt_service.dart';\nimport 'models_and_data.dart';\nimport 'remote_app_config.dart';", 1)
+              ls = ls.replace("import 'models_and_data.dart';", "import 'ai_doubt_service.dart';\nimport 'growth_and_leaderboard.dart';\nimport 'models_and_data.dart';\nimport 'nta_exam_widgets.dart';\nimport 'remote_app_config.dart';", 1)
               new_fn = """void _openAskDoubtSheet(bool hi) {
               final topicTag = '${widget.unit.romanNumeral} • ${widget.subTopic.code} ${widget.subTopic.title}';
               final cfg = ConfigScope.of(context);
               final email = SessionScope.of(context).userGmail ?? 'student@gmail.com';
               showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.white,
+                context: context, isScrollControlled: true, backgroundColor: Colors.white,
                 shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-                builder: (_) => StudentAiDoubtSheet(
-                  apiUrl: cfg.doubtApiUrl,
-                  studentEmail: email,
-                  topicTag: topicTag,
-                  accentColor: widget.unit.color,
-                  isHindi: hi,
-                ),
+                builder: (_) => StudentAiDoubtSheet(apiUrl: cfg.doubtApiUrl, studentEmail: email, topicTag: topicTag, accentColor: widget.unit.color, isHindi: hi),
               );
             }"""
               ls = re.sub(r"void _openAskDoubtSheet\(bool hi\) \{[\s\S]*?(?=\n  @override\n  void dispose\(\))", new_fn + "\n", ls, count=1)
-              ls = re.sub(
-                  r"const Positioned\.fill\(\s*child:\s*CuteStudyBuddyOverlay\(active:\s*true\),\s*\)",
-                  "Positioned.fill(child: CuteStudyBuddyOverlay(active: ConfigScope.of(context).showBouncingEmojis))",
-                  ls,
-              )
-              open(ls_path, "w", encoding="utf-8").write(ls)
-              print("Wired StudentAiDoubtSheet!")
+              ls = re.sub(r"const Positioned\.fill\(\s*child:\s*CuteStudyBuddyOverlay\(active:\s*true\),\s*\)", "Positioned.fill(child: CuteStudyBuddyOverlay(active: ConfigScope.of(context).showBouncingEmojis))", ls)
+              ls = ls.replace("final Map<int, int> _answers = {};", "final Map<int, int> _answers = {};\n  final Set<int> _flagged = {};", 1)
+              ls = ls.replace("_answers.clear();", "_answers.clear();\n      _flagged.clear();", 1)
+              ls = ls.replace("setState(() => _submitted = true);", "GrowthApi.submitMockScore(url: ConfigScope.of(context).doubtApiUrl, email: SessionScope.of(context).userGmail ?? 'student@gmail.com', name: SessionScope.of(context).displayName, testTitle: widget.title, score: correct * 2, total: widget.questions.length * 2);\n    setState(() => _submitted = true);", 1)
+              ls = ls.replace("label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),\n                      ),", "label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),\n                      ),\n                      const SizedBox(height: 8),\n                      Wrap(spacing: 8, alignment: WrapAlignment.center, children: [ShareMockScoreButton(testTitle: widget.title, correct: correct, total: widget.questions.length, isHindi: hi), OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Colors.amberAccent, side: const BorderSide(color: Colors.amberAccent)), onPressed: () => Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())), icon: const Icon(Icons.emoji_events_rounded, size: 16), label: Text(hi ? 'लीडरबोर्ड' : 'Leaderboard'))]),", 1)
+              ls = ls.replace("trailing: ValueListenableBuilder<int>(", "trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(visualDensity: VisualDensity.compact, icon: Icon(_flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag, size: 18, color: _flagged.contains(_idx) ? Colors.purple : Colors.grey), onPressed: () => setState(() => _flagged.contains(_idx) ? _flagged.remove(_idx) : _flagged.add(_idx))), IconButton(visualDensity: VisualDensity.compact, icon: Icon(Icons.grid_view_rounded, size: 18, color: widget.accentColor), onPressed: () => showNtaQuestionPalette(context: context, total: widget.questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) => setState(() => _idx = i))), ValueListenableBuilder<int>(", 1)
+              ls = ls.replace("fontSize: 12,\n              ),\n            ),\n          ),\n        ),", "fontSize: 12,\n              ),\n            ),\n          ),]),\n        ),", 1)
+              ls = ls.replace("icon: const Icon(Icons.lightbulb_outline, size: 17),", "icon: const Icon(Icons.lightbulb_outline, size: 17),", 1)
+              ls = ls.replace("child: Text(hi ? 'पुनः प्रयास' : 'Reset'),\n                              ),", "child: Text(hi ? 'पुनः प्रयास' : 'Reset'),\n                              ),\n                            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Report', icon: const Icon(Icons.flag_outlined, size: 17, color: Colors.grey), onPressed: () => showReportQuestionDialog(context: context, questionText: q.textFor(hi), isHindi: hi)),", 1)
+              open("lib/lecture_screen.dart", "w", encoding="utf-8").write(ls)
+
+          # 4. main.dart: Dark Plum Mode + EnhancedSettings + Leaderboard + Student Sync/Unlock!
+          mp = open("lib/main.dart", encoding="utf-8").read().replace("\r\n", "\n")
+          if "ThemeModeScope(" not in mp:
+              mp = mp.replace("import 'student_extra_screens.dart';", "import 'growth_and_leaderboard.dart';\nimport 'settings_and_theme.dart';\nimport 'student_extra_screens.dart';", 1)
+              mp = mp.replace("final configController = RemoteConfigController();", "final configController = RemoteConfigController();\n  final themeController = ThemeModeController();\n  await themeController.load();", 1)
+              mp = mp.replace("runApp(\n    ConfigScope(", "runApp(\n    ThemeModeScope(\n      controller: themeController,\n      child: ConfigScope(", 1)
+              mp = mp.replace("          ),\n        ),\n      ),\n    ),\n  );", "          ),\n        ),\n      ),\n    ),\n    ),\n  );", 1)
+              mp = re.sub(r"theme: ThemeData\([\s\S]*?(?=\n      home:)", "themeMode: ThemeModeScope.of(context).themeMode,\n      theme: ThemeModeController.buildLightTheme(cfg),\n      darkTheme: ThemeModeController.buildDarkTheme(cfg),", mp, count=1)
+              mp = mp.replace("const SettingsScreen()", "const EnhancedSettingsScreen()")
+              mp = mp.replace("WidgetsBinding.instance.addObserver(this);", "WidgetsBinding.instance.addObserver(this);\n    WidgetsBinding.instance.addPostFrameCallback((_) async {\n      final cfg = ConfigScope.of(context); final ses = SessionScope.of(context);\n      if (ses.isLoggedIn && cfg.doubtApiUrl.isNotEmpty) {\n        final packs = await GrowthApi.registerAndSyncUnlocks(url: cfg.doubtApiUrl, email: ses.userGmail!, name: ses.displayName, batch: ses.selectedBatchTitle ?? '');\n        if (packs.isNotEmpty && mounted) BillingScope.of(context).init();\n      }\n    });", 1)
+              mp = mp.replace("ListTile(\n            leading: Icon(Icons.settings_rounded", "ListTile(\n            leading: const Icon(Icons.emoji_events_rounded, color: Colors.amber),\n            title: Text(hi ? '🏆 मॉक टेस्ट लीडरबोर्ड' : '🏆 Top Scholars Leaderboard'),\n            onTap: () { Navigator.pop(context); Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())); },\n          ),\n          ListTile(\n            leading: Icon(Icons.settings_rounded", 1)
+              open("lib/main.dart", "w", encoding="utf-8").write(mp)
           PYEOF
-
-          sed -i '/void _popIntoPinkHearts/,$d' lib/app_strings_and_notifications.dart
-          cat << 'EOF' >> lib/app_strings_and_notifications.dart
-            void _popIntoPinkHearts(_BouncingBuddy buddy) {
-              HapticFeedback.lightImpact();
-              setState(() {
-                _bursts.add(_HeartBurst(cx: buddy.x + 16, cy: buddy.y + 16));
-                _buddies.removeWhere((b) => b.id == buddy.id);
-              });
-              if (_buddies.isEmpty) {
-                Future.delayed(const Duration(minutes: 3), () {
-                  if (mounted && widget.active && _buddies.isEmpty) _spawnBuddy();
-                });
-              }
-            }
-
-            @override
-            void dispose() {
-              _deactivate();
-              _ticker.dispose();
-              super.dispose();
-            }
-
-            @override
-            Widget build(BuildContext context) {
-              if (!widget.active || MediaQuery.disableAnimationsOf(context)) {
-                return const SizedBox.shrink();
-              }
-              return LayoutBuilder(
-                builder: (_, constraints) {
-                  _areaW = constraints.maxWidth;
-                  _areaH = constraints.maxHeight;
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      for (final b in _buddies)
-                        Positioned(
-                          left: b.x,
-                          top: b.y,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => _popIntoPinkHearts(b),
-                            child: Padding(
-                              padding: const EdgeInsets.all(4),
-                              child: Transform(
-                                alignment: Alignment.center,
-                                transform: Matrix4.diagonal3Values(
-                                  b.vx > 0 ? -1.0 : 1.0,
-                                  1.0,
-                                  1.0,
-                                ),
-                                child: Text(b.emoji, style: const TextStyle(fontSize: 30)),
-                              ),
-                            ),
-                          ),
-                        ),
-                      for (final burst in _bursts)
-                        ...List.generate(8, (i) {
-                          final t = (burst.age / 0.85).clamp(0.0, 1.0);
-                          final angle = (i / 8) * math.pi * 2;
-                          final dist = 12 + t * 56;
-                          final hx = burst.cx + math.cos(angle) * dist - 10;
-                          final hy = burst.cy + math.sin(angle) * dist - (t * 28) - 10;
-                          const hearts = ['💖', '🩷', '💗', '💕'];
-                          return Positioned(
-                            left: hx,
-                            top: hy,
-                            child: IgnorePointer(
-                              child: Opacity(
-                                opacity: (1.0 - t).clamp(0.0, 1.0),
-                                child: Transform.scale(
-                                  scale: 0.7 + (1.0 - t) * 0.65,
-                                  child: Text(
-                                    hearts[i % hearts.length],
-                                    style: const TextStyle(fontSize: 20),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }),
-                    ],
-                  );
-                },
-              );
-            }
-          }
-          EOF
 
       - name: Apply Logo, UPI Queries, Notifications & Desugaring
         run: |
@@ -272,7 +166,7 @@ jobs:
             printf '\nandroid {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> android/app/build.gradle
           fi
 
-      - name: Build Release APK
+      - name: Build Release APK & Play Store AAB
         run: |
           flutter pub get
           flutter build apk --release --build-number=${{ github.run_number }}
@@ -281,6 +175,6 @@ jobs:
       - name: Publish Direct Downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.0.${{ github.run_number }}
-          name: Home Science with Simmee v5.0.${{ github.run_number }}
+          tag_name: v6.0.${{ github.run_number }}
+          name: Home Science with Simmee v6.0.${{ github.run_number }}
           files: Home-Science-with-Simmee.apk
