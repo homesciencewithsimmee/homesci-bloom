@@ -18,13 +18,12 @@ class _StagingOrderDialogState extends State<StagingOrderDialog> {
     if (_busy) return;
     setState((){_busy=true;_message=null;});
     try {
-      // Compatibility with the V2 order handler's INR field; both values must agree.
+      // Match the Apps Script V2 submit_order contract exactly.
       final result=await PilotBackend.post({
         'action':'submit_order',
         'productId':widget.productId,
-        'amount':widget.amount,
         'amountInr':widget.amount,
-        'utr':_reference,
+        'utrNumber':_reference,
       });
       if (!mounted) return;
       if (result['ok']==true) {Navigator.pop(context,true);return;}
@@ -95,7 +94,13 @@ class _StagingOrdersTabState extends State<StagingOrdersTab> {
     setState((){_busy=true;_error=null;});
     try {
       final result=await PilotBackend.post({'action':approve?'approve_order':'reject_order','orderId':id});
-      if(result['ok']!=true)throw StateError('Review failed');
+      if(result['ok']!=true) {
+        if (mounted && result['error']=='BANK_VERIFICATION_REQUIRED') {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Bank verification required. Synthetic orders cannot be approved by this backend.')));
+          return;
+        }
+        throw StateError('Review failed');
+      }
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Test review saved.')));
     }catch(_){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Review not confirmed. Refresh before retrying.')));
