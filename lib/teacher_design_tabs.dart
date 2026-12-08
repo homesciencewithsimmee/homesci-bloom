@@ -30,7 +30,7 @@ class _TeacherDesignTabState extends State<TeacherDesignTab> {
   ];
 
   late final TextEditingController _nameEn, _nameHi, _annEn, _annHi;
-  late final TextEditingController _upi, _doubtUrl;
+  late final TextEditingController _upi, _doubtUrl, _latestVer, _updUrl;
   late final TextEditingController _tHomeEn, _tHomeHi, _tCutEn, _tCutHi;
   late final TextEditingController _tPracEn, _tPracHi, _tSerEn, _tSerHi;
 
@@ -44,6 +44,8 @@ class _TeacherDesignTabState extends State<TeacherDesignTab> {
     _annHi = TextEditingController(text: c.announcementHi);
     _upi = TextEditingController(text: c.upiId);
     _doubtUrl = TextEditingController(text: c.doubtApiUrl);
+    _latestVer = TextEditingController(text: c.latestAppVersion);
+    _updUrl = TextEditingController(text: c.updateUrl);
     _tHomeEn = TextEditingController(text: c.tabHomeEn);
     _tHomeHi = TextEditingController(text: c.tabHomeHi);
     _tCutEn = TextEditingController(text: c.tabCutoffEn);
@@ -85,6 +87,8 @@ class _TeacherDesignTabState extends State<TeacherDesignTab> {
         tabSeriesHi: _tSerHi.text.trim(),
         upiId: _upi.text.trim(),
         doubtApiUrl: _doubtUrl.text.trim(),
+        latestAppVersion: _latestVer.text.trim(),
+        updateUrl: _updUrl.text.trim(),
         showCutoffTab: showCutoffTab ?? c.showCutoffTab,
         showBouncingEmojis: showBouncingEmojis ?? c.showBouncingEmojis,
         customTabs: c.customTabs,
@@ -180,11 +184,13 @@ class _TeacherDesignTabState extends State<TeacherDesignTab> {
         const Divider(height: 22),
 
         const Text(
-          '3. AI Doubt Bot Link, App Name, Banner & UPI',
+          '3. AI Bot, App Version, Play Store Link & UPI',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
         ),
         const SizedBox(height: 8),
-        _box(_doubtUrl, '✨ AI Bot & Live Doubts URL (https://script.google.com/.../exec)'),
+        _box(_doubtUrl, '✨ AI Bot & Live Doubts URL (Apps Script .../exec)'),
+        _box(_latestVer, 'Latest Student App Version (e.g., 6.3 triggers Update Popup)'),
+        _box(_updUrl, 'Play Store / Update Download Link'),
         _box(_nameEn, 'App Name (English)'),
         _box(_nameHi, 'App Name (हिंदी)'),
         _box(_annEn, 'Home Announcement Banner (English)'),
@@ -249,10 +255,8 @@ class TeacherCustomTabsTab extends StatefulWidget {
 }
 
 class _TeacherCustomTabsTabState extends State<TeacherCustomTabsTab> {
-  final _tEn = TextEditingController();
-  final _tHi = TextEditingController();
-  final _cEn = TextEditingController();
-  final _cHi = TextEditingController();
+  final _tEn = TextEditingController(), _tHi = TextEditingController();
+  final _cEn = TextEditingController(), _cHi = TextEditingController();
   String _iconKey = 'star';
 
   Future<void> _pickFileForTab(bool isHi) async {
@@ -294,6 +298,8 @@ class _TeacherCustomTabsTabState extends State<TeacherCustomTabsTab> {
       tabSeriesHi: c.tabSeriesHi,
       upiId: c.upiId,
       doubtApiUrl: c.doubtApiUrl,
+      latestAppVersion: c.latestAppVersion,
+      updateUrl: c.updateUrl,
       showCutoffTab: c.showCutoffTab,
       showBouncingEmojis: c.showBouncingEmojis,
       customTabs: next,
