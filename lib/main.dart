@@ -1,5 +1,3 @@
-import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'animations.dart';
@@ -8,11 +6,12 @@ import 'auth_and_batch_screens.dart';
 import 'lecture_screen.dart';
 import 'models_and_data.dart';
 import 'premium_store.dart';
+import 'remote_app_config.dart';
+import 'student_extra_screens.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Lean 35 MB RAM cache for smooth 60 FPS on budget Android phones
   PaintingBinding.instance.imageCache.maximumSize = 60;
   PaintingBinding.instance.imageCache.maximumSizeBytes = 35 << 20;
 
@@ -26,26 +25,34 @@ Future<void> main() async {
     ),
   );
 
+  final configController = RemoteConfigController();
   final appController = StudyAppController();
   final sessionController = UserSessionController();
   final billingController = PremiumBillingController();
 
+  await configController.load();
   await appController.load();
   await sessionController.load();
   await billingController.init();
+
+  // Auto-sync latest Design, Tabs, Videos, Notes, PYQs & Mocks on every launch!
+  configController.syncFromCloud();
   appController.syncFromCloud();
   MotivationNotificationService.scheduleDailyQuotes(
     isHindi: sessionController.isHindi,
   );
 
   runApp(
-    BillingScope(
-      controller: billingController,
-      child: SessionScope(
-        controller: sessionController,
-        child: AppScope(
-          controller: appController,
-          child: const HomeScienceWithSimmeeApp(),
+    ConfigScope(
+      controller: configController,
+      child: BillingScope(
+        controller: billingController,
+        child: SessionScope(
+          controller: sessionController,
+          child: AppScope(
+            controller: appController,
+            child: const HomeScienceWithSimmeeApp(),
+          ),
         ),
       ),
     ),
@@ -57,30 +64,38 @@ class HomeScienceWithSimmeeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cfg = ConfigScope.of(context);
     return MaterialApp(
-      title: 'Home Science with Simmee',
+      title: cfg.appNameEn,
       debugShowCheckedModeBanner: false,
       scrollBehavior: const FluentScrollBehavior(),
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(textScaler: TextScaler.linear(cfg.fontScale)),
+          child: child!,
+        );
+      },
       theme: ThemeData(
+        fontFamily: cfg.fontFamily,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFC2185B),
-          primary: const Color(0xFFC2185B),
-          secondary: const Color(0xFF7E57C2),
-          surface: const Color(0xFFFDF7FA),
+          seedColor: cfg.primaryColor,
+          primary: cfg.primaryColor,
+          secondary: cfg.secondaryColor,
+          surface: cfg.bgColor,
         ),
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFFDF7FA),
+        scaffoldBackgroundColor: cfg.bgColor,
         cardTheme: CardThemeData(
           color: Colors.white,
           surfaceTintColor: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Color(0xFFF3D1E0), width: 1),
+            side: BorderSide(color: cfg.primaryColor.withAlpha(50), width: 1),
           ),
         ),
       ),
-      // Feminine silky opening splash animation!
       home: const FeminineSplashScreen(child: RootFlowGate()),
     );
   }
@@ -119,7 +134,7 @@ class RootFlowGate extends StatelessWidget {
 }
 
 // ==========================================
-// MAIN SHELL (HOME | CUT-OFF | PRACTICE | TEST SERIES)
+// DYNAMIC MAIN SHELL (OBEYS TEACHER'S COLORS, TAB NAMES & CUSTOM TABS!)
 // ==========================================
 
 class MainShell extends StatefulWidget {
@@ -150,6 +165,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       final hi = SessionScope.of(context).isHindi;
       MotivationNotificationService.scheduleDailyQuotes(isHindi: hi);
     }
+    if (state == AppLifecycleState.resumed) {
+      ConfigScope.controllerOf(context).syncFromCloud();
+      AppScope.of(context).syncFromCloud();
+      BillingScope.of(context).syncPacksFromCloud();
+    }
   }
 
   void _goTo(int idx) => setState(() => _tab = idx);
@@ -157,101 +177,132 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final cfg = ConfigScope.of(context);
     final hi = SessionScope.of(context).isHindi;
 
-    final pages = [
-      DashboardScreen(onJumpTab: _goTo),
-      CutoffScreen(isHindi: hi),
-      const PracticeHubScreen(),
-      const SpecialTestSeriesStoreScreen(embedded: true),
-    ];
+    // Build dynamic tab list from Teacher's remote config
+    final pages = <Widget>[];
+    final titles = <String>[];
+    final navItems = <NavigationDestination>[];
 
-    final titles = [
-      AppStrings.t('app_name', hi),
-      AppStrings.t('cutoffs_title', hi),
-      AppStrings.t('practice', hi),
-      AppStrings.t('premium_series', hi),
-    ];
-
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF9C1B56),
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: Text(
-          titles[_tab],
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5),
-        ),
-        actions: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white24,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.local_fire_department_rounded,
-                  color: Colors.amberAccent,
-                  size: 15,
-                ),
-                const SizedBox(width: 3),
-                Text(
-                  '${app.streakDays}d',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: AppStrings.t('settings', hi),
-            icon: const Icon(Icons.settings_rounded),
-            onPressed: () => Navigator.push(
-              context,
-              FloralPageRoute(page: const SettingsScreen()),
-            ),
-          ),
-        ],
+    pages.add(DashboardScreen(onJumpTab: _goTo));
+    titles.add(cfg.appName(hi));
+    navItems.add(
+      NavigationDestination(
+        icon: const Icon(Icons.home_outlined),
+        selectedIcon: Icon(Icons.home_rounded, color: cfg.primaryColor),
+        label: hi ? cfg.tabHomeHi : cfg.tabHomeEn,
       ),
-      drawer: _SimmeeDrawer(onSelectTab: _goTo),
-      body: FluidTabTransition(activeIndex: _tab, child: pages[_tab]),
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: Colors.white,
-        indicatorColor: const Color(0xFFFCE4EC),
-        selectedIndex: _tab,
-        onDestinationSelected: _goTo,
-        destinations: [
+    );
+
+    if (cfg.showCutoffTab) {
+      pages.add(CutoffScreen(isHindi: hi));
+      titles.add(AppStrings.t('cutoffs_title', hi));
+      navItems.add(
+        NavigationDestination(
+          icon: const Icon(Icons.bar_chart_outlined),
+          selectedIcon: Icon(Icons.bar_chart_rounded, color: cfg.primaryColor),
+          label: hi ? cfg.tabCutoffHi : cfg.tabCutoffEn,
+        ),
+      );
+    }
+
+    pages.add(const PracticeHubScreen());
+    titles.add(hi ? cfg.tabPracticeHi : cfg.tabPracticeEn);
+    navItems.add(
+      NavigationDestination(
+        icon: const Icon(Icons.quiz_outlined),
+        selectedIcon: Icon(Icons.quiz_rounded, color: cfg.primaryColor),
+        label: hi ? cfg.tabPracticeHi : cfg.tabPracticeEn,
+      ),
+    );
+
+    pages.add(const SpecialTestSeriesStoreScreen(embedded: true));
+    titles.add(AppStrings.t('premium_series', hi));
+    navItems.add(
+      NavigationDestination(
+        icon: const Icon(Icons.workspace_premium_outlined),
+        selectedIcon:
+            Icon(Icons.workspace_premium_rounded, color: cfg.primaryColor),
+        label: hi ? cfg.tabSeriesHi : cfg.tabSeriesEn,
+      ),
+    );
+
+    // Add Teacher's Custom Tabs directly into Bottom Bar (up to 5 total tabs; extras appear in Drawer!)
+    for (final ct in cfg.customTabs) {
+      if (navItems.length < 5) {
+        pages.add(CustomRemoteTabPage(tab: ct));
+        titles.add(ct.titleFor(hi));
+        navItems.add(
           NavigationDestination(
-            icon: const Icon(Icons.home_outlined),
-            selectedIcon:
-                const Icon(Icons.home_rounded, color: Color(0xFFC2185B)),
-            label: AppStrings.t('home', hi),
+            icon: Icon(ct.iconData),
+            selectedIcon: Icon(ct.iconData, color: cfg.primaryColor),
+            label: ct.titleFor(hi),
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.bar_chart_outlined),
-            selectedIcon:
-                const Icon(Icons.bar_chart_rounded, color: Color(0xFFC2185B)),
-            label: AppStrings.t('cutoff', hi),
+        );
+      }
+    }
+
+    final safeTab = _tab.clamp(0, pages.length - 1);
+
+    return PopScope(
+      canPop: safeTab == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && safeTab != 0) _goTo(0);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: cfg.primaryColor,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          title: Text(
+            titles[safeTab],
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5),
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.quiz_outlined),
-            selectedIcon:
-                const Icon(Icons.quiz_rounded, color: Color(0xFFC2185B)),
-            label: AppStrings.t('practice', hi),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.workspace_premium_outlined),
-            selectedIcon: const Icon(
-              Icons.workspace_premium_rounded,
-              color: Color(0xFFC2185B),
+          actions: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.local_fire_department_rounded,
+                    color: Colors.amberAccent,
+                    size: 15,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    '${app.streakDays}d',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            label: AppStrings.t('test_series_tab', hi),
-          ),
-        ],
+            IconButton(
+              tooltip: AppStrings.t('settings', hi),
+              icon: const Icon(Icons.settings_rounded),
+              onPressed: () => Navigator.push(
+                context,
+                FloralPageRoute(page: const SettingsScreen()),
+              ),
+            ),
+          ],
+        ),
+        drawer: _SimmeeDrawer(onSelectTab: _goTo, seriesTabIdx: cfg.showCutoffTab ? 3 : 2),
+        body: FluidTabTransition(activeIndex: safeTab, child: pages[safeTab]),
+        bottomNavigationBar: NavigationBar(
+          backgroundColor: Colors.white,
+          indicatorColor: cfg.primaryColor.withAlpha(35),
+          selectedIndex: safeTab,
+          onDestinationSelected: _goTo,
+          destinations: navItems,
+        ),
       ),
     );
   }
@@ -259,24 +310,30 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
 class _SimmeeDrawer extends StatelessWidget {
   final void Function(int) onSelectTab;
-  const _SimmeeDrawer({required this.onSelectTab});
+  final int seriesTabIdx;
+
+  const _SimmeeDrawer({
+    required this.onSelectTab,
+    required this.seriesTabIdx,
+  });
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final cfg = ConfigScope.of(context);
     final session = SessionScope.of(context);
     final billing = BillingScope.of(context);
     final hi = session.isHindi;
 
     return Drawer(
-      backgroundColor: const Color(0xFFFDF7FA),
+      backgroundColor: cfg.bgColor,
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
           DrawerHeader(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [Color(0xFF9C1B56), Color(0xFF7E57C2)],
+                colors: [cfg.primaryColor, cfg.secondaryColor],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -288,7 +345,7 @@ class _SimmeeDrawer extends StatelessWidget {
                 const AppBrandLogo(size: 56),
                 const SizedBox(height: 8),
                 Text(
-                  AppStrings.t('app_name', hi),
+                  cfg.appName(hi),
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 16.5,
@@ -304,12 +361,24 @@ class _SimmeeDrawer extends StatelessWidget {
               ],
             ),
           ),
-          ListTile(
-            leading:
-                const Icon(Icons.settings_rounded, color: Color(0xFFC2185B)),
-            title: Text(
-              '${AppStrings.t('settings', hi)} (${hi ? "हिंदी / EN" : "EN / हिंदी"})',
+          ...cfg.customTabs.map(
+            (ct) => ListTile(
+              leading: Icon(ct.iconData, color: cfg.primaryColor),
+              title: Text(ct.titleFor(hi)),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  FloralPageRoute(
+                    page: CustomRemoteTabPage(tab: ct, standalone: true),
+                  ),
+                );
+              },
             ),
+          ),
+          ListTile(
+            leading: Icon(Icons.settings_rounded, color: cfg.primaryColor),
+            title: Text(AppStrings.t('settings', hi)),
             onTap: () {
               Navigator.pop(context);
               Navigator.push(
@@ -319,8 +388,7 @@ class _SimmeeDrawer extends StatelessWidget {
             },
           ),
           ListTile(
-            leading:
-                const Icon(Icons.swap_horiz_rounded, color: Color(0xFF7E57C2)),
+            leading: Icon(Icons.swap_horiz_rounded, color: cfg.secondaryColor),
             title: Text(AppStrings.t('switch_batch', hi)),
             onTap: () {
               Navigator.pop(context);
@@ -328,19 +396,15 @@ class _SimmeeDrawer extends StatelessWidget {
             },
           ),
           ListTile(
-            leading: const Icon(
-              Icons.workspace_premium_rounded,
-              color: Color(0xFF880E4F),
-            ),
+            leading: Icon(Icons.workspace_premium_rounded, color: cfg.primaryColor),
             title: Text(AppStrings.t('premium_series', hi)),
             onTap: () {
               Navigator.pop(context);
-              onSelectTab(3);
+              onSelectTab(seriesTabIdx);
             },
           ),
           ListTile(
-            leading:
-                const Icon(Icons.edit_note_rounded, color: Color(0xFF8E24AA)),
+            leading: const Icon(Icons.edit_note_rounded, color: Color(0xFF8E24AA)),
             title: Text(AppStrings.t('mistakes', hi)),
             onTap: () {
               Navigator.pop(context);
@@ -351,34 +415,11 @@ class _SimmeeDrawer extends StatelessWidget {
             },
           ),
           ListTile(
-            leading:
-                const Icon(Icons.insights_rounded, color: Color(0xFF5E35B1)),
-            title: Text(AppStrings.t('analytics', hi)),
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.push(
-                context,
-                FloralPageRoute(page: const PerformanceAnalyticsScreen()),
-              );
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.spa_rounded, color: Color(0xFF00897B)),
-            title: Text(AppStrings.t('focus', hi)),
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.push(
-                context,
-                FloralPageRoute(page: const PomodoroFocusScreen()),
-              );
-            },
-          ),
-          ListTile(
-            leading:
-                const Icon(Icons.cloud_sync_rounded, color: Color(0xFF00897B)),
+            leading: const Icon(Icons.cloud_sync_rounded, color: Color(0xFF00897B)),
             title: Text(AppStrings.t('sync_now', hi)),
             onTap: () async {
               Navigator.pop(context);
+              await ConfigScope.controllerOf(context).syncFromCloud();
               final msg = await app.syncFromCloud();
               await billing.syncPacksFromCloud();
               if (context.mounted) {
@@ -414,7 +455,7 @@ class _SimmeeDrawer extends StatelessWidget {
 }
 
 // ==========================================
-// HOME PAGE (EXPLORE ALL 13 UNITS AT TOP -> STUDY STUDIO BELOW)
+// HOME PAGE (LIVE ANNOUNCEMENT + EXPLORE ALL 13 UNITS + STUDY STUDIO)
 // ==========================================
 
 class DashboardScreen extends StatelessWidget {
@@ -424,9 +465,11 @@ class DashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final cfg = ConfigScope.of(context);
     final session = SessionScope.of(context);
     final hi = session.isHindi;
     final pct = (app.overallProgress * 100).round();
+    final ann = cfg.announcement(hi).trim();
     final lastPair = app.lastSubTopicId != null
         ? app.findSubTopicById(app.lastSubTopicId!)
         : null;
@@ -434,13 +477,42 @@ class DashboardScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        // Live Teacher Announcement Banner (shows whenever you type one in Simmee Teacher!)
+        if (ann.isNotEmpty) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF8E1),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.amber.shade400),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.campaign_rounded, color: Color(0xFFC2185B)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    ann,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: Color(0xFF4E342E),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+
         PetalEntrance(
           index: 0,
           child: Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF9C1B56), Color(0xFF7E57C2)],
+              gradient: LinearGradient(
+                colors: [cfg.primaryColor, cfg.secondaryColor],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -523,7 +595,7 @@ class DashboardScreen extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.all(13),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFF0F5),
+                color: cfg.primaryColor.withAlpha(18),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: lastPair.$1.color.withAlpha(90)),
               ),
@@ -558,17 +630,12 @@ class DashboardScreen extends StatelessWidget {
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13.5,
-                            color: Color(0xFF3A1C33),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 14,
-                    color: lastPair.$1.color,
-                  ),
+                  Icon(Icons.arrow_forward_ios_rounded, size: 14, color: lastPair.$1.color),
                 ],
               ),
             ),
@@ -576,15 +643,9 @@ class DashboardScreen extends StatelessWidget {
         ],
 
         const SizedBox(height: 18),
-
-        // 1. EXPLORE UNITS AT THE TOP (ALL 13 UNITS DIRECTLY!)
         Text(
           AppStrings.t('explore_units', hi),
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: Color(0xFF3A1C33),
-          ),
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 10),
         ...app.units.asMap().entries.map((entry) {
@@ -604,15 +665,9 @@ class DashboardScreen extends StatelessWidget {
         }),
 
         const SizedBox(height: 16),
-
-        // 2. YOUR STUDY STUDIO BELOW EXPLORE UNITS
         Text(
           AppStrings.t('study_studio', hi),
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: Color(0xFF3A1C33),
-          ),
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 10),
         GridView.count(
@@ -627,7 +682,7 @@ class DashboardScreen extends StatelessWidget {
               title: AppStrings.t('syllabus', hi),
               subtitle: AppStrings.t('syllabus_sub', hi),
               icon: Icons.auto_stories_rounded,
-              color: const Color(0xFFC2185B),
+              color: cfg.primaryColor,
               onTap: () => Navigator.push(
                 context,
                 FloralPageRoute(page: const CompleteSyllabusScreen()),
@@ -647,8 +702,8 @@ class DashboardScreen extends StatelessWidget {
               title: AppStrings.t('premium_series', hi),
               subtitle: AppStrings.t('premium_sub', hi),
               icon: Icons.workspace_premium_rounded,
-              color: const Color(0xFF880E4F),
-              onTap: () => onJumpTab(3),
+              color: cfg.secondaryColor,
+              onTap: () => onJumpTab(cfg.showCutoffTab ? 3 : 2),
             ),
             _StudioTile(
               title: AppStrings.t('analytics', hi),
@@ -729,11 +784,7 @@ class _StudioTile extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: Color(0xFF3A1C33),
-                  ),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
                 Text(
                   subtitle,
@@ -819,7 +870,6 @@ class _UnitTileCard extends StatelessWidget {
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
-                        color: Color(0xFF3A1C33),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -830,82 +880,6 @@ class _UnitTileCard extends StatelessWidget {
               const Icon(Icons.chevron_right_rounded, color: Colors.grey),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class CompleteSyllabusScreen extends StatelessWidget {
-  const CompleteSyllabusScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    final hi = SessionScope.of(context).isHindi;
-
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF9C1B56),
-        foregroundColor: Colors.white,
-        title: Text(AppStrings.t('syllabus', hi)),
-      ),
-      body: SafeArea(
-        top: false,
-        child: ListView.builder(
-          padding: const EdgeInsets.all(14),
-          itemCount: app.units.length,
-          itemBuilder: (_, idx) {
-            final unit = app.units[idx];
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ExpansionTile(
-                leading: CircleAvatar(
-                  backgroundColor: unit.color,
-                  child: Icon(unit.icon, color: Colors.white, size: 19),
-                ),
-                title: Text(
-                  '${unit.romanNumeral}: ${unit.titleFor(hi)}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                ),
-                children: unit.subTopics.map((sub) {
-                  final done = app.isCompleted(sub.id);
-                  return ListTile(
-                    dense: true,
-                    leading: Text(
-                      sub.code,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: unit.color,
-                      ),
-                    ),
-                    title: Text(sub.titleFor(hi)),
-                    subtitle: Text(
-                      sub.description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                    trailing: Icon(
-                      done
-                          ? Icons.check_circle_rounded
-                          : Icons.play_circle_outline_rounded,
-                      color: done ? Colors.green : unit.color,
-                    ),
-                    onTap: () => Navigator.push(
-                      context,
-                      FloralPageRoute(
-                        page: LecturePlayerScreen(unit: unit, subTopic: sub),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            );
-          },
         ),
       ),
     );
@@ -1086,6 +1060,7 @@ class PracticeHubScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final cfg = ConfigScope.of(context);
     final hi = SessionScope.of(context).isHindi;
 
     return DefaultTabController(
@@ -1095,8 +1070,8 @@ class PracticeHubScreen extends StatelessWidget {
           Container(
             color: Colors.white,
             child: TabBar(
-              labelColor: const Color(0xFFC2185B),
-              indicatorColor: const Color(0xFFC2185B),
+              labelColor: cfg.primaryColor,
+              indicatorColor: cfg.primaryColor,
               tabs: [
                 Tab(text: AppStrings.t('mock', hi)),
                 Tab(text: AppStrings.t('pyqs', hi)),
@@ -1118,8 +1093,8 @@ class PracticeHubScreen extends StatelessWidget {
                         padding: const EdgeInsets.all(16),
                         margin: const EdgeInsets.only(bottom: 14),
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF880E4F), Color(0xFF5E35B1)],
+                          gradient: LinearGradient(
+                            colors: [cfg.primaryColor, cfg.secondaryColor],
                           ),
                           borderRadius: BorderRadius.circular(18),
                         ),
@@ -1143,18 +1118,14 @@ class PracticeHubScreen extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            const Icon(
-                              Icons.play_arrow_rounded,
-                              color: Colors.white,
-                            ),
+                            const Icon(Icons.play_arrow_rounded, color: Colors.white),
                           ],
                         ),
                       ),
                     ),
                     ...app.units.map((u) {
-                      final count = u.subTopics
-                          .expand((s) => s.mockQuestions)
-                          .length;
+                      final count =
+                          u.subTopics.expand((s) => s.mockQuestions).length;
                       return Card(
                         margin: const EdgeInsets.only(bottom: 10),
                         child: ListTile(
@@ -1170,9 +1141,7 @@ class PracticeHubScreen extends StatelessWidget {
                           ),
                           subtitle: Text('$count Questions'),
                           trailing: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: u.color,
-                            ),
+                            style: FilledButton.styleFrom(backgroundColor: u.color),
                             onPressed: () => Navigator.push(
                               context,
                               FloralPageRoute(
@@ -1191,456 +1160,12 @@ class PracticeHubScreen extends StatelessWidget {
                       .expand((u) => u.subTopics)
                       .expand((s) => s.pyqQuestions)
                       .toList(),
-                  accentColor: const Color(0xFFC2185B),
+                  accentColor: cfg.primaryColor,
                 ),
               ],
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class SavedAndMistakesScreen extends StatelessWidget {
-  const SavedAndMistakesScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    final hi = SessionScope.of(context).isHindi;
-    final savedPairs = <(SyllabusUnit, SubTopic)>[];
-    for (final u in app.units) {
-      for (final s in u.subTopics) {
-        if (app.isBookmarked(s.id)) savedPairs.add((u, s));
-      }
-    }
-    final mistakes = app.allMistakeQuestions;
-
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          backgroundColor: const Color(0xFF9C1B56),
-          foregroundColor: Colors.white,
-          title: Text(AppStrings.t('mistakes', hi)),
-          bottom: TabBar(
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
-            indicatorColor: Colors.amberAccent,
-            tabs: [
-              Tab(text: '${hi ? "गलतियाँ" : "Mistakes"} (${mistakes.length})'),
-              Tab(text: '${hi ? "सेव" : "Saved"} (${savedPairs.length})'),
-              Tab(text: '${hi ? "संदेह" : "Doubts"} (${app.doubts.length})'),
-            ],
-          ),
-        ),
-        body: SafeArea(
-          top: false,
-          child: TabBarView(
-            children: [
-              mistakes.isEmpty
-                  ? Center(
-                      child: Text(
-                        hi ? 'कोई गलती सेव नहीं है 🌸' : 'No mistakes logged yet 🌸',
-                      ),
-                    )
-                  : PyqTab(
-                      questions: mistakes,
-                      accentColor: const Color(0xFF8E24AA),
-                      isMistakeMode: true,
-                    ),
-              savedPairs.isEmpty
-                  ? Center(
-                      child: Text(
-                        hi ? 'कोई सेव टॉपिक नहीं है ✨' : 'No bookmarked topics yet ✨',
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: savedPairs.length,
-                      itemBuilder: (_, i) {
-                        final pair = savedPairs[i];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: pair.$1.color,
-                              child: Text(
-                                pair.$2.code,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                            title: Text(
-                              pair.$2.titleFor(hi),
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            subtitle: Text(pair.$1.romanNumeral),
-                            trailing: const Icon(Icons.play_arrow_rounded),
-                            onTap: () => Navigator.push(
-                              context,
-                              FloralPageRoute(
-                                page: LecturePlayerScreen(
-                                  unit: pair.$1,
-                                  subTopic: pair.$2,
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-              app.doubts.isEmpty
-                  ? Center(
-                      child: Text(
-                        hi
-                            ? 'वीडियो के नीचे से संदेह पूछें 🌸'
-                            : 'Ask doubts from below any lecture video 🌸',
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: app.doubts.length,
-                      itemBuilder: (_, idx) {
-                        final d = app.doubts[idx];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: ListTile(
-                            title: Text(
-                              d.topicTag,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                                color: Color(0xFF9C1B56),
-                              ),
-                            ),
-                            subtitle: Text('${d.questionText}\n(${d.date})'),
-                            trailing: IconButton(
-                              icon: const Icon(
-                                Icons.check_circle_outline,
-                                color: Colors.green,
-                              ),
-                              onPressed: () => app.removeDoubt(idx),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class DailyQuizScreen extends StatelessWidget {
-  const DailyQuizScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    final allQs = app.units
-        .expand((u) => u.subTopics)
-        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions])
-        .toList();
-    final seed = int.parse(
-      DateTime.now().toIso8601String().substring(0, 10).replaceAll('-', ''),
-    );
-    allQs.shuffle(math.Random(seed));
-
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF7E57C2),
-        foregroundColor: Colors.white,
-        title: const Text('Daily 5-Question Sprint'),
-      ),
-      body: SafeArea(
-        top: false,
-        child: PracticeMockTab(
-          questions: allQs.take(5).toList(),
-          accentColor: const Color(0xFF7E57C2),
-          title: 'Daily Mixed Home Science Sprint',
-          onHighScore: () => app.markDailyQuizDone(),
-        ),
-      ),
-    );
-  }
-}
-
-class GrandPaper2MockScreen extends StatelessWidget {
-  const GrandPaper2MockScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    final allQs = app.units
-        .expand((u) => u.subTopics)
-        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions])
-        .toList();
-    allQs.shuffle();
-
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF9C1B56),
-        foregroundColor: Colors.white,
-        title: const Text('Full Paper 2 Grand Mock'),
-      ),
-      body: SafeArea(
-        top: false,
-        child: PracticeMockTab(
-          questions: allQs.take(100).toList(),
-          accentColor: const Color(0xFF9C1B56),
-          title: 'UGC NET Paper 2 Grand Mock',
-        ),
-      ),
-    );
-  }
-}
-
-class PerformanceAnalyticsScreen extends StatelessWidget {
-  const PerformanceAnalyticsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    final hi = SessionScope.of(context).isHindi;
-    final accPct = (app.overallAccuracy * 100).round();
-
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF9C1B56),
-        foregroundColor: Colors.white,
-        title: Text(AppStrings.t('analytics', hi)),
-      ),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF9C1B56), Color(0xFF5E35B1)],
-                ),
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _StatPill(label: hi ? 'सटीकता' : 'Accuracy', value: '$accPct%'),
-                  _StatPill(label: hi ? 'मॉक' : 'Mocks', value: '${app.attempts.length}'),
-                  _StatPill(label: hi ? 'गति' : 'Speed', value: '${app.avgSecondsPerQuestion}s/Q'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            ...app.units.map((u) {
-              final acc = app.accuracyForUnit(u.unitNumber);
-              final prog = app.unitProgress(u);
-              return Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${u.romanNumeral}: ${u.titleFor(hi)}',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 8),
-                      SmoothProgressBar(value: acc ?? prog, color: u.color, height: 7),
-                    ],
-                  ),
-                ),
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatPill extends StatelessWidget {
-  final String label, value;
-  const _StatPill({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
-          ),
-        ),
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-      ],
-    );
-  }
-}
-
-class PomodoroFocusScreen extends StatefulWidget {
-  const PomodoroFocusScreen({super.key});
-
-  @override
-  State<PomodoroFocusScreen> createState() => _PomodoroFocusScreenState();
-}
-
-class _PomodoroFocusScreenState extends State<PomodoroFocusScreen>
-    with SingleTickerProviderStateMixin {
-  final ValueNotifier<int> _secondsLeft = ValueNotifier<int>(25 * 60);
-  bool _running = false;
-  bool _isBreak = false;
-  Timer? _timer;
-  late final AnimationController _pulseCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _pulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 2),
-      lowerBound: 0.96,
-      upperBound: 1.03,
-    )..repeat(reverse: true);
-  }
-
-  void _toggle() {
-    if (_running) {
-      _timer?.cancel();
-      setState(() => _running = false);
-    } else {
-      setState(() => _running = true);
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (_secondsLeft.value <= 1) {
-          _timer?.cancel();
-          setState(() {
-            _running = false;
-            _isBreak = !_isBreak;
-            _secondsLeft.value = _isBreak ? 5 * 60 : 25 * 60;
-          });
-        } else {
-          _secondsLeft.value = _secondsLeft.value - 1;
-        }
-      });
-    }
-  }
-
-  void _reset(bool breakMode) {
-    _timer?.cancel();
-    setState(() {
-      _running = false;
-      _isBreak = breakMode;
-      _secondsLeft.value = breakMode ? 5 * 60 : 25 * 60;
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _secondsLeft.dispose();
-    _pulseCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final hi = SessionScope.of(context).isHindi;
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF9C1B56),
-        foregroundColor: Colors.white,
-        title: Text(AppStrings.t('focus', hi)),
-      ),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            RepaintBoundary(
-              child: ScaleTransition(
-                scale: _running
-                    ? _pulseCtrl
-                    : const AlwaysStoppedAnimation(1.0),
-                child: Container(
-                  width: 215,
-                  height: 215,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFFFCE4EC), Color(0xFFF3E5F5)],
-                    ),
-                    border: Border.all(
-                      color: const Color(0xFFC2185B),
-                      width: 4,
-                    ),
-                  ),
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: _secondsLeft,
-                    builder: (_, sec, __) {
-                      final m = (sec ~/ 60).toString().padLeft(2, '0');
-                      final s = (sec % 60).toString().padLeft(2, '0');
-                      return Text(
-                        '$m:$s',
-                        style: const TextStyle(
-                          fontSize: 44,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF4A148C),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 26),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                ChoiceChip(
-                  label: Text(hi ? '25 मिनट पढ़ाई' : '25 Min Study'),
-                  selected: !_isBreak,
-                  onSelected: (_) => _reset(false),
-                ),
-                const SizedBox(width: 12),
-                ChoiceChip(
-                  label: Text(hi ? '5 मिनट ब्रेक' : '5 Min Break'),
-                  selected: _isBreak,
-                  onSelected: (_) => _reset(true),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFC2185B),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 34,
-                  vertical: 14,
-                ),
-              ),
-              onPressed: _toggle,
-              icon: Icon(
-                _running ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              ),
-              label: Text(
-                _running
-                    ? (hi ? 'रोकें' : 'Pause')
-                    : (hi ? 'शुरू करें' : 'Start Focus'),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
