@@ -58,7 +58,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   void _initController(String videoId) {
     _ytController = YoutubePlayerController.fromVideoId(
       videoId: videoId,
-      autoPlay: false,
+      autoPlay: true,
       params: const YoutubePlayerParams(mute: false),
       onLoadError: (_) {
         if (mounted) setState(() => _hasVideoError = true);
