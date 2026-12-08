@@ -47,7 +47,7 @@ jobs:
             keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Home Science with Simmee,O=Simmee,C=IN"
           fi
 
-      - name: Collect Files & Wire All 3 Packs
+      - name: Collect Files & Wire All Packs + Any-Resolution Responsiveness
         run: |
           mkdir -p /tmp/my_code/lib
           find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
@@ -67,7 +67,7 @@ jobs:
           import re
           live_url = "https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json"
 
-          # 1. models_and_data.dart: Live URL + Offline Cache
+          # 1. models_and_data.dart
           md = open("lib/models_and_data.dart", encoding="utf-8").read().replace("\r\n", "\n")
           md = md.replace("static const String remoteContentUrl = '';", f"static const String remoteContentUrl = '{live_url}';")
           old_f = "      final res =\n          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {"
@@ -92,18 +92,10 @@ jobs:
           if "bloom_cached_cloud_json" not in md and old_l in md: md = md.replace(old_l, new_l, 1)
           open("lib/models_and_data.dart", "w", encoding="utf-8").write(md)
 
-          # 2. premium_store.dart: Live Remote UPI ID
-          ps = open("lib/premium_store.dart", encoding="utf-8").read().replace("\r\n", "\n")
-          ps = ps.replace("await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));", "await http.get(Uri.parse('$url?v=${DateTime.now().millisecondsSinceEpoch}'), headers: const {'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 12));")
-          old_u = "    final upiUri = Uri(\n      scheme: 'upi',\n      host: 'pay',\n      queryParameters: {\n        'pa': educatorUpiId,"
-          new_u = "    final prefs = await SharedPreferences.getInstance();\n    String liveUpi = educatorUpiId;\n    try { final rawCfg = prefs.getString('simmee_cached_app_config_v1'); if (rawCfg != null) { final u = (jsonDecode(rawCfg)['upiId'] ?? '').toString().trim(); if (u.isNotEmpty) liveUpi = u; } } catch (_) {}\n    final upiUri = Uri(\n      scheme: 'upi',\n      host: 'pay',\n      queryParameters: {\n        'pa': liveUpi,"
-          if "simmee_cached_app_config_v1" not in ps and old_u in ps: ps = ps.replace(old_u, new_u, 1)
-          open("lib/premium_store.dart", "w", encoding="utf-8").write(ps)
-
-          # 3. lecture_screen.dart: AI Bot + NTA Palette + Share Score + Report + Leaderboard
+          # 2. lecture_screen.dart: AI Bot + NTA Palette + Share/Report + Responsive Tablet/Phone Layout!
           ls = open("lib/lecture_screen.dart", encoding="utf-8").read().replace("\r\n", "\n")
           if "StudentAiDoubtSheet(" not in ls:
-              ls = ls.replace("import 'models_and_data.dart';", "import 'ai_doubt_service.dart';\nimport 'growth_and_leaderboard.dart';\nimport 'models_and_data.dart';\nimport 'nta_exam_widgets.dart';\nimport 'remote_app_config.dart';", 1)
+              ls = ls.replace("import 'models_and_data.dart';", "import 'ai_doubt_service.dart';\nimport 'growth_and_leaderboard.dart';\nimport 'models_and_data.dart';\nimport 'nta_exam_widgets.dart';\nimport 'remote_app_config.dart';\nimport 'responsive_layout.dart';", 1)
               new_fn = """void _openAskDoubtSheet(bool hi) {
               final topicTag = '${widget.unit.romanNumeral} • ${widget.subTopic.code} ${widget.subTopic.title}';
               final cfg = ConfigScope.of(context);
@@ -122,25 +114,36 @@ jobs:
               ls = ls.replace("label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),\n                      ),", "label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),\n                      ),\n                      const SizedBox(height: 8),\n                      Wrap(spacing: 8, alignment: WrapAlignment.center, children: [ShareMockScoreButton(testTitle: widget.title, correct: correct, total: widget.questions.length, isHindi: hi), OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Colors.amberAccent, side: const BorderSide(color: Colors.amberAccent)), onPressed: () => Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())), icon: const Icon(Icons.emoji_events_rounded, size: 16), label: Text(hi ? 'लीडरबोर्ड' : 'Leaderboard'))]),", 1)
               ls = ls.replace("trailing: ValueListenableBuilder<int>(", "trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(visualDensity: VisualDensity.compact, icon: Icon(_flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag, size: 18, color: _flagged.contains(_idx) ? Colors.purple : Colors.grey), onPressed: () => setState(() => _flagged.contains(_idx) ? _flagged.remove(_idx) : _flagged.add(_idx))), IconButton(visualDensity: VisualDensity.compact, icon: Icon(Icons.grid_view_rounded, size: 18, color: widget.accentColor), onPressed: () => showNtaQuestionPalette(context: context, total: widget.questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) => setState(() => _idx = i))), ValueListenableBuilder<int>(", 1)
               ls = ls.replace("fontSize: 12,\n              ),\n            ),\n          ),\n        ),", "fontSize: 12,\n              ),\n            ),\n          ),]),\n        ),", 1)
-              ls = ls.replace("icon: const Icon(Icons.lightbulb_outline, size: 17),", "icon: const Icon(Icons.lightbulb_outline, size: 17),", 1)
               ls = ls.replace("child: Text(hi ? 'पुनः प्रयास' : 'Reset'),\n                              ),", "child: Text(hi ? 'पुनः प्रयास' : 'Reset'),\n                              ),\n                            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Report', icon: const Icon(Icons.flag_outlined, size: 17, color: Colors.grey), onPressed: () => showReportQuestionDialog(context: context, questionText: q.textFor(hi), isHindi: hi)),", 1)
+              # Responsive Side-by-Side Tablet & Height-Capped Phone Video Layout
+              ls = re.sub(
+                  r"body:\s*Stack\(\s*children:\s*\[\s*// 1\.[^\n]*\n\s*Align\(\s*alignment:\s*Alignment\.topCenter,\s*child:\s*(FeminineVideoFrame\([\s\S]*?\)),\s*\),\s*// 2\.[^\n]*\n\s*AnimatedPadding\([\s\S]*?child:\s*Material\(",
+                  r"body: ResponsiveVideoStudyLayout(\n              isFullScreenStudy: _isFullScreenStudy,\n              videoFrame: \1,\n              studyPanel: Material(",
+                  ls,
+                  count=1,
+              )
+              ls = re.sub(r"(\),\s*\),\s*)\),\s*\],\s*(\),\s*\),\s*if \(_celebrate\))", r"\1\2", ls, count=1)
               open("lib/lecture_screen.dart", "w", encoding="utf-8").write(ls)
 
-          # 4. main.dart: Dark Plum Mode + EnhancedSettings + Leaderboard + Student Sync/Unlock!
+          # 3. main.dart: Dark Mode + Responsive Grid + Clamped Text Scale + Centered Tablet Shell
           mp = open("lib/main.dart", encoding="utf-8").read().replace("\r\n", "\n")
           if "ThemeModeScope(" not in mp:
-              mp = mp.replace("import 'student_extra_screens.dart';", "import 'growth_and_leaderboard.dart';\nimport 'settings_and_theme.dart';\nimport 'student_extra_screens.dart';", 1)
+              mp = mp.replace("import 'student_extra_screens.dart';", "import 'growth_and_leaderboard.dart';\nimport 'responsive_layout.dart';\nimport 'settings_and_theme.dart';\nimport 'student_extra_screens.dart';", 1)
               mp = mp.replace("final configController = RemoteConfigController();", "final configController = RemoteConfigController();\n  final themeController = ThemeModeController();\n  await themeController.load();", 1)
               mp = mp.replace("runApp(\n    ConfigScope(", "runApp(\n    ThemeModeScope(\n      controller: themeController,\n      child: ConfigScope(", 1)
               mp = mp.replace("          ),\n        ),\n      ),\n    ),\n  );", "          ),\n        ),\n      ),\n    ),\n    ),\n  );", 1)
+              mp = mp.replace("textScaler: TextScaler.linear(cfg.fontScale)", "textScaler: TextScaler.linear((mq.textScaler.scale(1.0) * cfg.fontScale).clamp(0.85, 1.30))")
               mp = re.sub(r"theme: ThemeData\([\s\S]*?(?=\n      home:)", "themeMode: ThemeModeScope.of(context).themeMode,\n      theme: ThemeModeController.buildLightTheme(cfg),\n      darkTheme: ThemeModeController.buildDarkTheme(cfg),", mp, count=1)
               mp = mp.replace("const SettingsScreen()", "const EnhancedSettingsScreen()")
+              mp = mp.replace("body: FluidTabTransition(activeIndex: safeTab, child: pages[safeTab]),", "body: ResponsiveCenterBox(maxWidth: 960, child: FluidTabTransition(activeIndex: safeTab, child: pages[safeTab])),")
+              mp = mp.replace("return ListView(\n      padding: const EdgeInsets.all(16),", "return ListView(\n      padding: AppResponsive.listPadding(context),", 1)
+              mp = mp.replace("GridView.count(\n          crossAxisCount: 2,\n          shrinkWrap: true,\n          physics: const NeverScrollableScrollPhysics(),\n          crossAxisSpacing: 12,\n          mainAxisSpacing: 12,\n          childAspectRatio: 1.55,", "GridView(\n          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: AppResponsive.studioColumns(MediaQuery.sizeOf(context).width), crossAxisSpacing: 12, mainAxisSpacing: 12, mainAxisExtent: 114),\n          shrinkWrap: true,\n          physics: const NeverScrollableScrollPhysics(),", 1)
               mp = mp.replace("WidgetsBinding.instance.addObserver(this);", "WidgetsBinding.instance.addObserver(this);\n    WidgetsBinding.instance.addPostFrameCallback((_) async {\n      final cfg = ConfigScope.of(context); final ses = SessionScope.of(context);\n      if (ses.isLoggedIn && cfg.doubtApiUrl.isNotEmpty) {\n        final packs = await GrowthApi.registerAndSyncUnlocks(url: cfg.doubtApiUrl, email: ses.userGmail!, name: ses.displayName, batch: ses.selectedBatchTitle ?? '');\n        if (packs.isNotEmpty && mounted) BillingScope.of(context).init();\n      }\n    });", 1)
               mp = mp.replace("ListTile(\n            leading: Icon(Icons.settings_rounded", "ListTile(\n            leading: const Icon(Icons.emoji_events_rounded, color: Colors.amber),\n            title: Text(hi ? '🏆 मॉक टेस्ट लीडरबोर्ड' : '🏆 Top Scholars Leaderboard'),\n            onTap: () { Navigator.pop(context); Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())); },\n          ),\n          ListTile(\n            leading: Icon(Icons.settings_rounded", 1)
               open("lib/main.dart", "w", encoding="utf-8").write(mp)
           PYEOF
 
-      - name: Apply Logo, UPI Queries, Notifications & Desugaring
+      - name: Apply Logo, UPI Queries, Resizable Tablet Support & Desugaring
         run: |
           if [ -f "/tmp/my_code/raw_logo" ]; then
             sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
@@ -158,7 +161,7 @@ jobs:
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's|android:label="[^"]*"|android:label="Home Science with Simmee"|' "$MANIFEST"
           grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="upi" />\n        </intent>\n    </queries>\n    <application|' "$MANIFEST"
-          grep -q "enableOnBackInvokedCallback" "$MANIFEST" || sed -i 's|<application|<application android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true"|' "$MANIFEST"
+          grep -q "resizeableActivity" "$MANIFEST" || sed -i 's|<application|<application android:resizeableActivity="true" android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true"|' "$MANIFEST"
 
           if [ -f "android/app/build.gradle.kts" ]; then
             printf '\nandroid {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> android/app/build.gradle.kts
@@ -166,7 +169,7 @@ jobs:
             printf '\nandroid {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> android/app/build.gradle
           fi
 
-      - name: Build Release APK & Play Store AAB
+      - name: Build Release APK
         run: |
           flutter pub get
           flutter build apk --release --build-number=${{ github.run_number }}
@@ -175,6 +178,6 @@ jobs:
       - name: Publish Direct Downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v6.0.${{ github.run_number }}
-          name: Home Science with Simmee v6.0.${{ github.run_number }}
+          tag_name: v6.1.${{ github.run_number }}
+          name: Home Science with Simmee v6.1.${{ github.run_number }}
           files: Home-Science-with-Simmee.apk
