@@ -16,12 +16,7 @@ Color parseHexColor(String? hex, Color fallback) {
 }
 
 class CustomTabItem {
-  final String id;
-  final String titleEn;
-  final String titleHi;
-  final String iconKey;
-  final String contentEn;
-  final String contentHi;
+  final String id, titleEn, titleHi, iconKey, contentEn, contentHi;
 
   const CustomTabItem({
     required this.id,
@@ -77,27 +72,13 @@ class CustomTabItem {
 }
 
 class RemoteAppConfig {
-  final String primaryHex;
-  final String secondaryHex;
-  final String bgHex;
-  final String fontStyle;
+  final String primaryHex, secondaryHex, bgHex, fontStyle;
   final double fontScale;
-  final String appNameEn;
-  final String appNameHi;
-  final String announcementEn;
-  final String announcementHi;
-  final String tabHomeEn;
-  final String tabHomeHi;
-  final String tabCutoffEn;
-  final String tabCutoffHi;
-  final String tabPracticeEn;
-  final String tabPracticeHi;
-  final String tabSeriesEn;
-  final String tabSeriesHi;
-  final String upiId;
-  final String doubtApiUrl;
-  final bool showCutoffTab;
-  final bool showBouncingEmojis;
+  final String appNameEn, appNameHi, announcementEn, announcementHi;
+  final String tabHomeEn, tabHomeHi, tabCutoffEn, tabCutoffHi;
+  final String tabPracticeEn, tabPracticeHi, tabSeriesEn, tabSeriesHi;
+  final String upiId, doubtApiUrl, latestAppVersion, updateUrl;
+  final bool showCutoffTab, showBouncingEmojis;
   final List<CustomTabItem> customTabs;
 
   const RemoteAppConfig({
@@ -120,6 +101,9 @@ class RemoteAppConfig {
     this.tabSeriesHi = 'टेस्ट सीरीज़',
     this.upiId = 'simmee@upi',
     this.doubtApiUrl = '',
+    this.latestAppVersion = '6.2',
+    this.updateUrl =
+        'https://github.com/homesciencewithsimmee/homesci-bloom/releases',
     this.showCutoffTab = true,
     this.showBouncingEmojis = true,
     this.customTabs = const [],
@@ -161,6 +145,8 @@ class RemoteAppConfig {
         'tabSeriesHi': tabSeriesHi,
         'upiId': upiId,
         'doubtApiUrl': doubtApiUrl,
+        'latestAppVersion': latestAppVersion,
+        'updateUrl': updateUrl,
         'showCutoffTab': showCutoffTab,
         'showBouncingEmojis': showBouncingEmojis,
         'customTabs': customTabs.map((e) => e.toJson()).toList(),
@@ -187,6 +173,10 @@ class RemoteAppConfig {
         tabSeriesHi: j['tabSeriesHi'] ?? 'टेस्ट सीरीज़',
         upiId: j['upiId'] ?? 'simmee@upi',
         doubtApiUrl: j['doubtApiUrl'] ?? '',
+        latestAppVersion: (j['latestAppVersion'] ?? '6.2').toString(),
+        updateUrl: (j['updateUrl'] ??
+                'https://github.com/homesciencewithsimmee/homesci-bloom/releases')
+            .toString(),
         showCutoffTab: j['showCutoffTab'] ?? true,
         showBouncingEmojis: j['showBouncingEmojis'] ?? true,
         customTabs: (j['customTabs'] as List? ?? [])
