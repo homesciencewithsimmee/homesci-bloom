@@ -80,8 +80,8 @@ class RemoteAppConfig {
   final String primaryHex;
   final String secondaryHex;
   final String bgHex;
-  final String fontStyle; // 'default', 'serif', 'monospace'
-  final double fontScale; // 0.85 .. 1.25
+  final String fontStyle;
+  final double fontScale;
   final String appNameEn;
   final String appNameHi;
   final String announcementEn;
@@ -95,6 +95,7 @@ class RemoteAppConfig {
   final String tabSeriesEn;
   final String tabSeriesHi;
   final String upiId;
+  final String doubtApiUrl;
   final bool showCutoffTab;
   final bool showBouncingEmojis;
   final List<CustomTabItem> customTabs;
@@ -118,6 +119,7 @@ class RemoteAppConfig {
     this.tabSeriesEn = 'Test Series',
     this.tabSeriesHi = 'टेस्ट सीरीज़',
     this.upiId = 'simmee@upi',
+    this.doubtApiUrl = '',
     this.showCutoffTab = true,
     this.showBouncingEmojis = true,
     this.customTabs = const [],
@@ -158,6 +160,7 @@ class RemoteAppConfig {
         'tabSeriesEn': tabSeriesEn,
         'tabSeriesHi': tabSeriesHi,
         'upiId': upiId,
+        'doubtApiUrl': doubtApiUrl,
         'showCutoffTab': showCutoffTab,
         'showBouncingEmojis': showBouncingEmojis,
         'customTabs': customTabs.map((e) => e.toJson()).toList(),
@@ -168,7 +171,8 @@ class RemoteAppConfig {
         secondaryHex: j['secondaryHex'] ?? '#7E57C2',
         bgHex: j['bgHex'] ?? '#FDF7FA',
         fontStyle: j['fontStyle'] ?? 'default',
-        fontScale: ((j['fontScale'] ?? 1.0) as num).toDouble().clamp(0.85, 1.25),
+        fontScale:
+            ((j['fontScale'] ?? 1.0) as num).toDouble().clamp(0.85, 1.25),
         appNameEn: j['appNameEn'] ?? 'Home Science with Simmee',
         appNameHi: j['appNameHi'] ?? 'होम साइंस विद सिम्मी',
         announcementEn: j['announcementEn'] ?? '',
@@ -182,6 +186,7 @@ class RemoteAppConfig {
         tabSeriesEn: j['tabSeriesEn'] ?? 'Test Series',
         tabSeriesHi: j['tabSeriesHi'] ?? 'टेस्ट सीरीज़',
         upiId: j['upiId'] ?? 'simmee@upi',
+        doubtApiUrl: j['doubtApiUrl'] ?? '',
         showCutoffTab: j['showCutoffTab'] ?? true,
         showBouncingEmojis: j['showBouncingEmojis'] ?? true,
         customTabs: (j['customTabs'] as List? ?? [])
