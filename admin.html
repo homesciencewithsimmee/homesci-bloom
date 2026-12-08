@@ -169,19 +169,21 @@
 <script>
 const LIVE_URL="https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json";
 const SYL=window.SIMMEE_SYLLABUS||[];
-let st=JSON.parse(localStorage.getItem("simmee_st_v2")||"{}");
-let pd=JSON.parse(localStorage.getItem("simmee_pd_v2")||"{}");
+function readDraft(k,fallback){try{const v=JSON.parse(localStorage.getItem(k));return v&&typeof v==="object"&&!Array.isArray(v)?v:fallback;}catch{return fallback;}}
+let st=readDraft("simmee_st_v2",{}),pd=readDraft("simmee_pd_v2",{});
+let appConfig=readDraft("simmee_config_v2",null);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let nLang="en";
 
 const $=id=>document.getElementById(id);
-const save=()=>{localStorage.setItem("simmee_st_v2",JSON.stringify(st));localStorage.setItem("simmee_pd_v2",JSON.stringify(pd));};
+const save=()=>{try{localStorage.setItem("simmee_st_v2",JSON.stringify(st));localStorage.setItem("simmee_pd_v2",JSON.stringify(pd));if(appConfig)localStorage.setItem("simmee_config_v2",JSON.stringify(appConfig));}catch{alert("Draft could not be saved locally. Export a backup before closing.");}};
 const msg=m=>{const t=$("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2200);};
 const meta=()=>SYL[$("uSel").value].subs.find(x=>x.id===$("sSel").value);
 function cur(){const m=meta();if(!st[m.id])st[m.id]={id:m.id,code:m.code,title:m.title,titleHi:m.titleHi,description:m.desc,videos:[],notesHtml:"",notesHtmlHi:"",mockQuestions:[],pyqQuestions:[]};return st[m.id];}
 function curP(){const id=$("pkSel").value;if(!pd[id])pd[id]={productId:id,htmlModules:[],pdfs:[],exclusiveMocks:[]};return pd[id];}
 
 function fillSubs(){const u=SYL[$("uSel").value];$("sSel").innerHTML=u.subs.map(s=>`<option value="${s.id}">${s.code} — ${s.title}</option>`).join("");loadSub();}
-function loadSub(){const d=cur();const txt=nLang==="en"?d.notesHtml:d.notesHtmlHi;$("nEd").value=txt||"";$("nPrev").innerHTML=txt||"<em>Preview appears here...</em>";renAll();}
+function loadSub(){const d=cur();const txt=nLang==="en"?d.notesHtml:d.notesHtmlHi;$("nEd").value=txt||"";$("nPrev").textContent=txt||"Preview appears here...";renAll();}
 function goTab(k,b){document.querySelectorAll(".pan").forEach(e=>e.classList.remove("on"));document.querySelectorAll(".tb").forEach(e=>e.classList.remove("on"));$("p-"+k).classList.add("on");b.classList.add("on");}
 
 function addVid(){
@@ -192,7 +194,7 @@ function addVid(){
   $("vT").value=$("vU").value=$("vD").value="";save();renAll();msg("Video added! 🎬");
 }
 function setNLang(l){nLang=l;$("nEnBtn").className=l==="en"?"btn b-p":"btn b-s";$("nHiBtn").className=l==="hi"?"btn b-p":"btn b-s";loadSub();}
-function saveNote(){const d=cur(),v=$("nEd").value;if(nLang==="en")d.notesHtml=v;else d.notesHtmlHi=v;$("nPrev").innerHTML=v;save();updStats();}
+function saveNote(){const d=cur(),v=$("nEd").value;if(nLang==="en")d.notesHtml=v;else d.notesHtmlHi=v;$("nPrev").textContent=v;save();updStats();}
 function ins(s){const a=$("nEd"),i=a.selectionStart;a.value=a.value.slice(0,i)+s+a.value.slice(a.selectionEnd);saveNote();}
 function upNoteHtml(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=x=>{$("nEd").value=x.target.result;saveNote();msg("File loaded! 📄");};r.readAsText(f);}
 
@@ -222,34 +224,36 @@ function addQ(){
 function upPaidHtml(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=x=>{$("phC").value=x.target.result;if(!$("phT").value)$("phT").value=f.name.replace(/\.html?$/i,"");msg("Guide loaded!");};r.readAsText(f);}
 function addPaidH(){const t=$("phT").value.trim(),c=$("phC").value.trim();if(!t||!c)return alert("Enter Title & Content!");curP().htmlModules.push({title:t,subtitle:$("phS").value.trim(),htmlContent:c});$("phT").value=$("phS").value=$("phC").value="";save();renPaid();msg("Guide added! 💎");}
 function addPaidP(){const t=$("ppT").value.trim(),u=$("ppU").value.trim();if(!t||!u)return alert("Enter PDF Title & URL!");curP().pdfs.push({title:t,subtitle:"Printable PDF",pdfUrl:u});$("ppT").value=$("ppU").value="";save();renPaid();msg("PDF added! 📕");}
-function del(k,i){cur()[k].splice(i,1);save();renAll();}
-function delP(k,i){curP()[k].splice(i,1);save();renPaid();}
+function del(k,i){if(!confirm("Delete this item?"))return;cur()[k].splice(i,1);save();renAll();}
+function delP(k,i){if(!confirm("Delete this premium item?"))return;curP()[k].splice(i,1);save();renPaid();}
 
 function updStats(){const d=cur();$("stats").textContent=`${d.code}: 🎬 ${d.videos.length} Videos • 📄 EN:${d.notesHtml?"✓":"—"} हिं:${d.notesHtmlHi?"✓":"—"} • 📝 ${d.mockQuestions.length} Mocks • 🏛️ ${d.pyqQuestions.length} PYQs`;}
 function renAll(){
   const d=cur();updStats();
-  $("vList").innerHTML=d.videos.map((v,i)=>`<div class="item"><div><b>${v.title}</b><br><small>ID: ${v.youtubeVideoId} • ${v.duration}</small></div><button class="btn b-d" onclick="del('videos',${i})">Del</button></div>`).join("");
-  const rQ=(a,k)=>a.map((q,i)=>`<div class="item"><div><span class="tag">${q.type}</span>${q.yearTag?`<span class="tag">${q.yearTag}</span>`:""}<div><b>Q${i+1}:</b> ${q.question}</div></div><button class="btn b-d" onclick="del('${k}',${i})">Del</button></div>`).join("");
+  $("vList").innerHTML=d.videos.map((v,i)=>`<div class="item"><div><b>${esc(v.title)}</b><br><small>ID: ${esc(v.youtubeVideoId)} • ${esc(v.duration)}</small></div><button class="btn b-d" onclick="del('videos',${i})">Del</button></div>`).join("");
+  const rQ=(a,k)=>a.map((q,i)=>`<div class="item"><div><span class="tag">${esc(q.type)}</span>${q.yearTag?`<span class="tag">${esc(q.yearTag)}</span>`:""}<div><b>Q${i+1}:</b> ${esc(q.question)}</div></div><button class="btn b-d" onclick="del('${k}',${i})">Del</button></div>`).join("");
   $("mList").innerHTML=rQ(d.mockQuestions,"mockQuestions");
   $("pList").innerHTML=rQ(d.pyqQuestions,"pyqQuestions");
 }
 function renPaid(){
   const p=curP();
-  $("phList").innerHTML=p.htmlModules.map((m,i)=>`<div class="item"><div><b>${m.title}</b></div><button class="btn b-d" onclick="delP('htmlModules',${i})">Del</button></div>`).join("");
-  $("ppList").innerHTML=p.pdfs.map((d,i)=>`<div class="item"><div><b>${d.title}</b><br><small>${d.pdfUrl}</small></div><button class="btn b-d" onclick="delP('pdfs',${i})">Del</button></div>`).join("");
+  $("phList").innerHTML=p.htmlModules.map((m,i)=>`<div class="item"><div><b>${esc(m.title)}</b></div><button class="btn b-d" onclick="delP('htmlModules',${i})">Del</button></div>`).join("");
+  $("ppList").innerHTML=p.pdfs.map((d,i)=>`<div class="item"><div><b>${esc(d.title)}</b><br><small>${esc(d.pdfUrl)}</small></div><button class="btn b-d" onclick="delP('pdfs',${i})">Del</button></div>`).join("");
 }
 
 function buildPayload(){
+  if(!appConfig)throw new Error("Load live content or import a complete JSON backup before exporting.");
   return JSON.stringify({
+    appConfig,
     subTopics:Object.values(st).filter(t=>t.videos.length||t.notesHtml||t.notesHtmlHi||t.mockQuestions.length||t.pyqQuestions.length),
-    specialPacks:Object.values(pd).filter(p=>p.htmlModules.length||p.pdfs.length)
+    specialPacks:Object.values(pd).filter(p=>p.htmlModules.length||p.pdfs.length||(p.exclusiveMocks||[]).length)
   },null,2);
 }
-function dlJson(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([buildPayload()],{type:"application/json"}));a.download="syllabus_content.json";a.click();msg("Downloaded syllabus_content.json! 🎉");}
-function copyJson(){navigator.clipboard.writeText(buildPayload()).then(()=>msg("Copied JSON! Paste into syllabus_content.json"));}
-function mergeData(j){(j.subTopics||[]).forEach(x=>st[x.id]=x);(j.specialPacks||[]).forEach(x=>pd[x.productId]=x);save();loadSub();renPaid();}
+function dlJson(){try{const a=document.createElement("a");const url=URL.createObjectURL(new Blob([buildPayload()],{type:"application/json"}));a.href=url;a.download="syllabus_content.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);msg("Downloaded syllabus_content.json!");}catch(e){alert(e.message);}}
+async function copyJson(){try{await navigator.clipboard.writeText(buildPayload());msg("Copied JSON! Review before uploading.");}catch(e){alert(e.message);}}
+function mergeData(j){if(!j||!Array.isArray(j.subTopics)||!Array.isArray(j.specialPacks))throw Error("Invalid content schema");if(j.subTopics.some(x=>!x||typeof x.id!=="string"||!["videos","mockQuestions","pyqQuestions"].every(k=>Array.isArray(x[k])))||j.specialPacks.some(x=>!x||typeof x.productId!=="string"||!["htmlModules","pdfs"].every(k=>Array.isArray(x[k]))))throw Error("Invalid entries");if(!confirm("Merge imported content? Matching draft entries will be replaced."))return;if(j.appConfig&&typeof j.appConfig==="object"&&!Array.isArray(j.appConfig))appConfig=j.appConfig;j.subTopics.forEach(x=>st[x.id]=x);j.specialPacks.forEach(x=>pd[x.productId]=x);save();loadSub();renPaid();}
 function impFile(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=x=>{try{mergeData(JSON.parse(x.target.result));msg("Loaded JSON file! 📂");}catch{alert("Invalid JSON");}};r.readAsText(f);}
-async function loadLive(){try{const r=await fetch(LIVE_URL+"?v="+Date.now());if(!r.ok)throw 0;mergeData(await r.json());msg("Loaded live content from GitHub! ☁️");}catch{msg("No live content yet — start adding!");}}
+async function loadLive(){try{const r=await fetch(LIVE_URL+"?v="+Date.now());if(!r.ok)throw 0;mergeData(await r.json());msg("Loaded live content from GitHub! ☁️");}catch{msg("Live content could not be loaded. Draft unchanged.");}}
 
 $("uSel").innerHTML=SYL.map((u,i)=>`<option value="${i}">${u.unit}</option>`).join("");
 fillSubs();renPaid();

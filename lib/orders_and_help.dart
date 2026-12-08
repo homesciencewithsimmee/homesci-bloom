@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'pilot_backend.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -71,25 +72,43 @@ class OrderRecord {
 class OrderHistoryStore {
   static const _key = 'simmee_order_history_v1';
 
-  static Future<List<OrderRecord>> loadOrders() async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_key);
+  static String _accountKey(String email) => '${_key}_${Uri.encodeComponent(email)}';
+
+  static List<OrderRecord> _decode(String? raw) {
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List;
-      return list
-          .map((e) => OrderRecord.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
-    } catch (_) {
-      return [];
+      final result = <OrderRecord>[];
+      for (final value in list) {
+        try { result.add(OrderRecord.fromJson(Map<String, dynamic>.from(value))); } catch (_) {}
+      }
+      return result;
+    } catch (_) { return []; }
+  }
+
+  static Future<List<OrderRecord>> loadOrders() async {
+    final email = PilotBackend.email;
+    if (email == null) return [];
+    final p = await SharedPreferences.getInstance();
+    final byId = <String, OrderRecord>{};
+    for (final order in [..._decode(p.getString(_key)), ..._decode(p.getString(_accountKey(email)))]) {
+      if (order.studentEmail.trim().toLowerCase() == email) byId[order.orderId] = order;
     }
+    if (PilotBackend.email != email) return [];
+    return byId.values.toList().reversed.toList();
   }
 
   static Future<void> saveOrder(OrderRecord order) async {
+    final email = PilotBackend.email;
+    if (email == null || order.studentEmail.trim().toLowerCase() != email) {
+      throw StateError('Order does not belong to signed-in account.');
+    }
     final orders = await loadOrders();
+    if (PilotBackend.email != email) throw StateError('Account changed.');
+    orders.removeWhere((item) => item.orderId == order.orderId);
     orders.insert(0, order);
     final p = await SharedPreferences.getInstance();
-    await p.setString(_key, jsonEncode(orders.map((e) => e.toJson()).toList()));
+    await p.setString(_accountKey(email), jsonEncode(orders.map((e) => e.toJson()).toList()));
   }
 
   static String nowFormatted() {

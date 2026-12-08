@@ -52,11 +52,9 @@ class AiDoubtApi {
       if (data['ok'] == true && data['answer'] != null) {
         return data['answer'].toString();
       }
-      return data['error']?.toString() ?? 'Could not get an answer right now.';
+      throw StateError('AI request failed');
     } catch (_) {
-      return isHindi
-          ? 'नेटवर्क धीमा है। कृपया पुनः प्रयास करें या सिम्मी मैम को भेजें।'
-          : 'Network issue. Please try again or tap "Send to Simmee Ma\'am".';
+      throw StateError('AI request failed');
     }
   }
 
@@ -151,6 +149,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
   bool _sentToMaam = false;
   bool _onlyThisTopic = true; // Strictly isolates doubts per unit/topic!
   String? _aiReply;
+  String? _aiError;
   String _lastQuestion = '';
   List<LiveDoubtRecord> _allMyDoubts = [];
 
@@ -173,6 +172,8 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.topicTag != widget.topicTag) {
       _aiReply = null;
+      _aiError = null;
+      _lastQuestion = '';
       _sentToMaam = false;
       _qCtrl.clear();
       _loadMyReplies();
@@ -204,25 +205,31 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
     setState(() {
       _askingAi = true;
       _aiReply = null;
+      _aiError = null;
       _sentToMaam = false;
       _lastQuestion = q;
     });
-    final ans = await AiDoubtApi.askAi(
-      url: widget.apiUrl,
-      topic: widget.topicTag,
-      question: q,
-      isHindi: replyInHindi,
-    );
-    if (mounted) {
-      setState(() {
-        _askingAi = false;
-        _aiReply = ans;
-      });
+    final topic = widget.topicTag;
+    try {
+      final ans = await AiDoubtApi.askAi(
+        url: widget.apiUrl, topic: topic, question: q, isHindi: replyInHindi,
+      );
+      if (mounted && widget.topicTag == topic && _qCtrl.text.trim() == q) {
+        setState(() => _aiReply = ans);
+      }
+    } catch (_) {
+      if (mounted && widget.topicTag == topic && _qCtrl.text.trim() == q) {
+        setState(() => _aiError = replyInHindi
+            ? 'AI अभी उपलब्ध नहीं है। फिर प्रयास करें या सिम्मी मैम को भेजें।'
+            : 'AI is temporarily unavailable. Retry or send your question to Simmee Ma’am.');
+      }
+    } finally {
+      if (mounted) setState(() => _askingAi = false);
     }
   }
 
   Future<void> _sendToMaam() async {
-    final q = _lastQuestion.isNotEmpty ? _lastQuestion : _qCtrl.text.trim();
+    final q = _qCtrl.text.trim();
     if (q.isEmpty) return;
     setState(() => _sendingToMaam = true);
     final ok = await AiDoubtApi.submitToTeacher(
@@ -230,7 +237,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
       studentEmail: widget.studentEmail,
       topic: widget.topicTag,
       question: q,
-      aiAnswer: _aiReply ?? '',
+      aiAnswer: q == _lastQuestion ? (_aiReply ?? '') : '',
     );
     if (!mounted) return;
     setState(() {
@@ -248,6 +255,10 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
           ),
         ),
       );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        widget.isHindi ? 'प्रश्न नहीं भेजा गया। फिर प्रयास करें।' : 'Question not sent. Please retry.',
+      )));
     }
   }
 
@@ -326,6 +337,8 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                             const SizedBox(height: 8),
                             TextField(
                               controller: _qCtrl,
+                              enabled: !_askingAi && !_sendingToMaam,
+                              onChanged: (_) => setState(() { _aiReply = null; _aiError = null; _sentToMaam = false; }),
                               maxLines: 3,
                               decoration: InputDecoration(
                                 hintText: hi
@@ -363,6 +376,10 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                                 ),
                               ),
                             ),
+                            if (_aiError != null) ...[
+                              const SizedBox(height: 12),
+                              Text(_aiError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                            ],
                             if (_aiReply != null) ...[
                               const SizedBox(height: 14),
                               Container(
@@ -418,6 +435,8 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                                   ],
                                 ),
                               ),
+                            ],
+                            if (_qCtrl.text.trim().isNotEmpty) ...[
                               const SizedBox(height: 12),
                               OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
@@ -425,7 +444,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                                   side: const BorderSide(color: Color(0xFF6A1B9A)),
                                   padding: const EdgeInsets.symmetric(vertical: 11),
                                 ),
-                                onPressed: (_sendingToMaam || _sentToMaam)
+                                onPressed: (_askingAi || _sendingToMaam || _sentToMaam)
                                     ? null
                                     : _sendToMaam,
                                 icon: Icon(

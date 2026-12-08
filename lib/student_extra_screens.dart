@@ -288,31 +288,42 @@ class DailyQuizScreen extends StatelessWidget {
   }
 }
 
-class GrandPaper2MockScreen extends StatelessWidget {
+class GrandPaper2MockScreen extends StatefulWidget {
   const GrandPaper2MockScreen({super.key});
+  @override
+  State<GrandPaper2MockScreen> createState() => _GrandPaper2MockScreenState();
+}
+
+class _GrandPaper2MockScreenState extends State<GrandPaper2MockScreen> {
+  List<QuizQuestion>? _questions;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_questions != null) return;
+    final allQs = AppScope.of(context).units
+        .expand((u) => u.subTopics)
+        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions])
+        .toList()..shuffle();
+    _questions = List<QuizQuestion>.unmodifiable(allQs.take(100));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
     final cfg = ConfigScope.of(context);
-    final allQs = app.units
-        .expand((u) => u.subTopics)
-        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions])
-        .toList();
-    allQs.shuffle();
+    final questions = _questions!;
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: cfg.primaryColor,
         foregroundColor: Colors.white,
-        title: const Text('Full Paper 2 Grand Mock'),
+        title: Text('Paper 2 Practice (${questions.length} questions)'),
       ),
       body: SafeArea(
         top: false,
         child: PracticeMockTab(
-          questions: allQs.take(100).toList(),
+          questions: questions,
           accentColor: cfg.primaryColor,
-          title: 'UGC NET Paper 2 Grand Mock',
+          title: 'Paper 2 Practice (${questions.length} questions)',
         ),
       ),
     );
