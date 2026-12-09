@@ -53,6 +53,11 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   int _uIdx = 0, _sIdx = 0;
   bool _noteHi = false, _busy = false;
   String _ghToken = '', _bulkTarget = 'mock';
+  String? _baseSha, _baseBody, _previewTopic, _previewTarget, _previewYear, _previewText;
+  Map<String, dynamic> _root = {};
+  bool _authorized = false, _dirty = false;
+  String? _loginError;
+  final _tokenCtrl = TextEditingController();
   String _packId = 'homesci_special_pyq_pdf';
   List<Map<String, dynamic>> _previewParsed = [];
 
@@ -70,21 +75,112 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   @override
   void initState() {
     super.initState();
-    _loadLocal();
+    _removeLegacyCredentials();
   }
 
-  Future<void> _loadLocal() async {
+  static final _contentsUri = Uri.parse(
+      'https://api.github.com/repos/$_owner/$_repo/contents/$_file?ref=main');
+  Map<String, String> get _headers => {
+    'Authorization': 'Bearer $_ghToken',
+    'Accept': 'application/vnd.github+json',
+    'Content-Type': 'application/json',
+  };
+
+  Future<void> _removeLegacyCredentials() async {
     final p = await SharedPreferences.getInstance();
-    _ghToken = p.getString('teacher_gh_token') ?? '';
-    final raw = p.getString('teacher_draft_json');
-    if (raw != null) _mergeJson(raw);
-    _syncNote();
-    setState(() {});
+    await p.remove('teacher_gh_token');
+    await p.remove('simmee_teacher_pin');
+  }
+
+  Future<({String sha, String body})> _fetchLive() async {
+    final r = await http.get(_contentsUri, headers: _headers)
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode != 200) throw StateError('Cloud read failed (${r.statusCode}).');
+    final j = jsonDecode(r.body) as Map<String, dynamic>;
+    final sha = j['sha'];
+    if (sha is! String || sha.isEmpty || j['content'] is! String) {
+      throw const FormatException('Cloud file response is incomplete.');
+    }
+    final body = utf8.decode(base64Decode((j['content'] as String).replaceAll(RegExp(r'\s'), '')));
+    _decodeDocument(body);
+    return (sha: sha, body: body);
+  }
+
+  Future<void> _connect() async {
+    if (_busy || _tokenCtrl.text.trim().isEmpty) return;
+    setState(() { _busy = true; _loginError = null; });
+    _ghToken = _tokenCtrl.text.trim();
+    _tokenCtrl.clear();
+    try {
+      await _removeLegacyCredentials();
+      final repo = await http.get(Uri.parse('https://api.github.com/repos/$_owner/$_repo'),
+          headers: _headers).timeout(const Duration(seconds: 20));
+      if (repo.statusCode != 200 ||
+          (jsonDecode(repo.body)['permissions'] as Map?)?['push'] != true) {
+        throw StateError('A GitHub credential with repository write permission is required.');
+      }
+      final live = await _fetchLive();
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString('teacher_draft_v2');
+      final legacy = p.getString('teacher_draft_json');
+      if (!mounted) return;
+      _applyDocument(live.body);
+      _baseSha = live.sha;
+      _baseBody = live.body;
+      _authorized = true;
+      if (raw != null) {
+        try {
+          final saved = jsonDecode(raw) as Map<String, dynamic>;
+          if (saved['sha'] == live.sha && saved['body'] is String) {
+            _applyDocument(saved['body'] as String);
+            _dirty = true;
+          } else {
+            _msg('A stale draft was retained. Export it before editing the current cloud version.');
+          }
+        } catch (_) {
+          _msg('Saved draft is invalid. It was retained for recovery.');
+        }
+      } else if (legacy != null) {
+        _msg('An older unversioned draft was retained. Export it for manual recovery.');
+      }
+      _syncNote();
+    } catch (e) {
+      _ghToken = '';
+      _authorized = false;
+      _loginError = 'Unable to authorize or load live content. Check token permission and connectivity.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _saveLocal() async {
+    _dirty = true;
     final p = await SharedPreferences.getInstance();
-    await p.setString('teacher_draft_json', _buildJson());
+    final previous = p.getString('teacher_draft_v2');
+    if (previous != null) {
+      try {
+        if (jsonDecode(previous)['sha'] != _baseSha &&
+            !await p.setString('teacher_recovery_draft', previous)) {
+          _msg('Could not preserve stale draft. Current edit remains in memory.');
+          return;
+        }
+      } catch (_) {
+        if (!await p.setString('teacher_recovery_draft', previous)) return;
+      }
+    }
+    if (!await p.setString('teacher_draft_v2',
+        jsonEncode({'sha': _baseSha, 'body': _buildJson()}))) {
+      _msg('Draft could not be saved locally.');
+    }
+  }
+
+  Future<void> _copyRecovery() async {
+    final p = await SharedPreferences.getInstance();
+    final text = p.getString('teacher_recovery_draft') ??
+        p.getString('teacher_draft_v2') ?? p.getString('teacher_draft_json');
+    if (text == null) return _msg('No saved draft.');
+    await Clipboard.setData(ClipboardData(text: text));
+    _msg('Saved draft copied. Keep it private.');
   }
 
   Map<String, dynamic> _curSub() => _subStore.putIfAbsent(_sub.id, () => {
@@ -108,53 +204,71 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
       });
 
   void _syncNote() {
-    final d = _curSub();
-    _nCtrl.text = (_noteHi ? d['notesHtmlHi'] : d['notesHtml']) ?? '';
+    final d = _subStore[_sub.id];
+    _nCtrl.text = (d?[_noteHi ? 'notesHtmlHi' : 'notesHtml'] ?? '').toString();
   }
 
-  void _mergeJson(String body) {
-    try {
-      final j = jsonDecode(body) as Map<String, dynamic>;
-      if (j['appConfig'] is Map<String, dynamic>) {
-        _appConfig = RemoteAppConfig.fromJson(j['appConfig']);
-      }
-      for (final x in (j['subTopics'] as List? ?? [])) {
-        final m = Map<String, dynamic>.from(x);
-        for (final k in ['videos', 'mockQuestions', 'pyqQuestions']) {
-          m[k] = (m[k] as List? ?? [])
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
+  Map<String, dynamic> _decodeDocument(String body) {
+    final j = jsonDecode(body);
+    if (j is! Map<String, dynamic> || j['appConfig'] is! Map<String, dynamic> ||
+        j['subTopics'] is! List || j['specialPacks'] is! List) {
+      throw const FormatException('Invalid syllabus document.');
+    }
+    for (final spec in [('subTopics', 'id', ['videos', 'mockQuestions', 'pyqQuestions']),
+                        ('specialPacks', 'productId', ['htmlModules', 'pdfs', 'exclusiveMocks'])]) {
+      final seen = <String>{};
+      for (final row in j[spec.$1] as List) {
+        if (row is! Map<String, dynamic> || row[spec.$2] is! String ||
+            (row[spec.$2] as String).isEmpty || !seen.add(row[spec.$2] as String)) {
+          throw const FormatException('Missing or duplicate item ID.');
         }
-        _subStore[m['id']] = m;
-      }
-      for (final x in (j['specialPacks'] as List? ?? [])) {
-        final m = Map<String, dynamic>.from(x);
-        for (final k in ['htmlModules', 'pdfs']) {
-          m[k] = (m[k] as List? ?? [])
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
+        for (final key in spec.$3) {
+          if (row[key] != null && (row[key] is! List ||
+              (row[key] as List).any((e) => e is! Map<String, dynamic>))) {
+            throw const FormatException('Invalid content list.');
+          }
+          row[key] ??= <Map<String, dynamic>>[];
         }
-        _paidStore[m['productId']] = m;
       }
-    } catch (_) {}
+    }
+    RemoteAppConfig.fromJson(j['appConfig']);
+    return j;
+  }
+
+  void _applyDocument(String body) {
+    final j = _decodeDocument(body);
+    final cfg = RemoteAppConfig.fromJson(j['appConfig']);
+    final subs = <String, Map<String, dynamic>>{};
+    final packs = <String, Map<String, dynamic>>{};
+    for (final row in j['subTopics'] as List) {
+      subs[row['id'] as String] = Map<String, dynamic>.from(row);
+    }
+    for (final row in j['specialPacks'] as List) {
+      packs[row['productId'] as String] = Map<String, dynamic>.from(row);
+    }
+    _root = j;
+    _appConfig = cfg;
+    _subStore..clear()..addAll(subs);
+    _paidStore..clear()..addAll(packs);
+    _previewParsed = [];
   }
 
   String _buildJson() {
-    final subs = _subStore.values.where((d) =>
-        (d['videos'] as List).isNotEmpty ||
-        (d['notesHtml'] as String).trim().isNotEmpty ||
-        (d['notesHtmlHi'] as String).trim().isNotEmpty ||
-        (d['mockQuestions'] as List).isNotEmpty ||
-        (d['pyqQuestions'] as List).isNotEmpty).toList();
-    final packs = _paidStore.values.where((p) =>
-        (p['htmlModules'] as List).isNotEmpty ||
-        (p['pdfs'] as List).isNotEmpty).toList();
+    // Preserve unknown top-level/config keys and all existing rows, including
+    // mock-only premium packs and intentionally empty fields.
+    final original = _root['appConfig'] as Map? ?? {};
     return const JsonEncoder.withIndent('  ').convert({
-      'appConfig': _appConfig.toJson(),
-      'subTopics': subs,
-      'specialPacks': packs,
+      ..._root,
+      'appConfig': {...original, ..._appConfig.toJson()},
+      'subTopics': _subStore.values.toList(),
+      'specialPacks': _paidStore.values.toList(),
     });
   }
+
+  bool _containsPrivateContent(Map<String, dynamic> doc) =>
+      (doc['specialPacks'] as List).any((p) =>
+          ['htmlModules', 'pdfs', 'exclusiveMocks'].any((k) =>
+              (p[k] as List? ?? []).isNotEmpty));
 
   void _msg(String s) {
     if (mounted) {
@@ -163,105 +277,140 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   }
 
   Future<void> _loadLive() async {
-    setState(() => _busy = true);
-    try {
-      final r = await http
-          .get(Uri.parse('$_rawUrl?v=${DateTime.now().millisecondsSinceEpoch}'))
-          .timeout(const Duration(seconds: 12));
-      if (r.statusCode == 200) {
-        _mergeJson(r.body);
-        await _saveLocal();
-        _syncNote();
-        _msg('Loaded live student app settings & content! ☁️');
-      } else {
-        _msg('No live content yet.');
-      }
-    } catch (_) {
-      _msg('Check internet connection.');
-    }
-    if (mounted) setState(() => _busy = false);
-  }
-
-  Future<void> _publishLive() async {
-    if (_ghToken.trim().isEmpty) {
-      _tokenDialog();
+    if (_busy || !_authorized) return;
+    if (_dirty) {
+      _msg('Unsaved draft retained. Copy JSON and resolve changes before reloading.');
       return;
     }
     setState(() => _busy = true);
     try {
-      final uri = Uri.parse(
-        'https://api.github.com/repos/$_owner/$_repo/contents/$_file',
-      );
-      final hdr = {
-        'Authorization': 'Bearer ${_ghToken.trim()}',
-        'Accept': 'application/vnd.github+json',
-        'Content-Type': 'application/json',
-      };
-      String? sha;
-      final g = await http.get(uri, headers: hdr);
-      if (g.statusCode == 200) sha = jsonDecode(g.body)['sha'];
-      final put = await http.put(
-        uri,
-        headers: hdr,
-        body: jsonEncode({
-          'message': 'Full live update from Simmee Teacher App',
-          'content': base64Encode(utf8.encode(_buildJson())),
-          'branch': 'main',
-          if (sha != null) 'sha': sha,
-        }),
-      );
-      if (put.statusCode == 200 || put.statusCode == 201) {
-        _msg('🎉 Published EVERYTHING LIVE to all students!');
+      final live = await _fetchLive();
+      if (!mounted) return;
+      _applyDocument(live.body);
+      _baseSha = live.sha;
+      _baseBody = live.body;
+      _syncNote();
+      _msg('Loaded latest live content.');
+    } catch (_) {
+      _msg('Cloud load failed or contains invalid JSON. Draft unchanged.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _publishLive() async {
+    if (_busy || !_authorized || _baseSha == null || _baseBody == null) return;
+    setState(() => _busy = true);
+    try {
+      final draft = _buildJson();
+      final decoded = _decodeDocument(draft);
+      if (_containsPrivateContent(decoded)) {
+        _msg('Publishing blocked: paid content must be moved to private storage first.');
+        return;
+      }
+      final before = await _fetchLive();
+      if (!mounted) return;
+      if (before.sha != _baseSha) {
+        _msg('Conflict: live content changed. Your draft is retained; reconcile before publishing.');
+        return;
+      }
+      final old = _decodeDocument(before.body);
+      final oldSubs = {for (final row in old['subTopics'] as List) row['id']: jsonEncode(row)};
+      final newSubs = {for (final row in decoded['subTopics'] as List) row['id']: jsonEncode(row)};
+      final changed = {...oldSubs.keys, ...newSubs.keys}.where((id) => oldSubs[id] != newSubs[id]).toList();
+      final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Review live publish'),
+        content: SizedBox(width: 500, child: SingleChildScrollView(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Topics: ${oldSubs.length} → ${newSubs.length}'),
+            Text('Changed topic IDs: ${changed.join(', ')}'),
+            Text('App settings changed: ${jsonEncode(old['appConfig']) != jsonEncode(decoded['appConfig'])}'),
+            Text('Premium catalogue changed: ${jsonEncode(old['specialPacks']) != jsonEncode(decoded['specialPacks'])}'),
+            const Text('Review the exact JSON below. This updates the live public syllabus.'),
+            SelectableText(draft),
+          ],
+        ))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Back up & publish')),
+        ],
+      ));
+      if (!mounted || confirmed != true) return;
+      final p = await SharedPreferences.getInstance();
+      final backupKey = 'teacher_backup_${before.sha}';
+      if (!await p.setString(backupKey, before.body) || p.getString(backupKey) != before.body) {
+        _msg('Backup failed. Nothing published.');
+        return;
+      }
+      final put = await http.put(Uri.parse(
+        'https://api.github.com/repos/$_owner/$_repo/contents/$_file'),
+        headers: _headers, body: jsonEncode({
+          'message': 'Reviewed live update from Simmee Teacher App',
+          'content': base64Encode(utf8.encode(draft)),
+          'branch': 'main', 'sha': before.sha,
+        })).timeout(const Duration(seconds: 30));
+      if (!mounted) return;
+      if (put.statusCode == 200) {
+        final sha = jsonDecode(put.body)['content']?['sha'];
+        if (sha is! String || sha.isEmpty) {
+          _msg('Publish outcome uncertain. Check GitHub before retrying.');
+          return;
+        }
+        _baseSha = sha;
+        _baseBody = draft;
+        await p.remove('teacher_draft_v2');
+        _dirty = false;
+        _msg('Reviewed update published. Previous version backed up.');
+      } else if (put.statusCode == 409 || put.statusCode == 422) {
+        _msg('Publish rejected or conflicting version. Draft retained.');
       } else {
-        _msg('Failed (${put.statusCode}). Check GitHub Token.');
+        _msg('Publish failed (${put.statusCode}). Draft retained.');
       }
     } catch (_) {
-      _msg('Network error while publishing.');
+      _msg('Publish outcome uncertain or validation failed. Check GitHub; draft retained.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (mounted) setState(() => _busy = false);
   }
 
   void _tokenDialog() {
-    final c = TextEditingController(text: _ghToken);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('🔑 Connect 1-Tap Publish'),
-        content: TextField(
-          controller: c,
-          obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'Paste GitHub Token',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              _ghToken = c.text.trim();
-              final p = await SharedPreferences.getInstance();
-              await p.setString('teacher_gh_token', _ghToken);
-              if (ctx.mounted) Navigator.pop(ctx);
-              _msg('Token saved on your phone! 🔑');
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
+    // Never redisplay or persist the token. Reconnect after signing out.
+    if (_busy) return;
+    setState(() {
+      _ghToken = '';
+      _authorized = false;
+      _baseSha = null;
+      _baseBody = null;
+      _root = {};
+      _subStore.clear();
+      _paidStore.clear();
+      _previewParsed = [];
+      _dirty = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _ghToken = '';
+    for (final c in [_tokenCtrl, _vT, _vU, _vD, _nCtrl, _bulkCtrl,
+        _bulkYear, _pT, _pB, _pdfT, _pdfU]) {
+      c.dispose();
+    }
+    super.dispose();
   }
 
   /// 1-CLICK FILE PICKER FOR BULK MCQs (.HTML, .PDF, .TXT)!
   Future<void> _pickBulkMcqFile() async {
     try {
+      final topic = _sub.id, target = _bulkTarget, year = _bulkYear.text;
       final file = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['html', 'htm', 'pdf', 'txt'],
       );
-      if (file == null) return;
+      if (file == null || !mounted || _sub.id != topic || _bulkTarget != target || _bulkYear.text != year) return;
       setState(() => _busy = true);
       final bytes = await file.readAsBytes();
+      if (!mounted || _sub.id != topic || _bulkTarget != target || _bulkYear.text != year) return;
       final extracted = McqBulkParser.extractTextFromBytes(bytes, file.name);
       _bulkCtrl.text = extracted;
       _runBulkParse(extracted);
@@ -280,7 +429,13 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
           ? 'UGC NET PYQ'
           : _bulkYear.text.trim(),
     );
-    setState(() => _previewParsed = parsed);
+    setState(() {
+      _previewParsed = parsed;
+      _previewTopic = _sub.id;
+      _previewTarget = _bulkTarget;
+      _previewYear = _bulkYear.text;
+      _previewText = text;
+    });
     _msg(parsed.isEmpty
         ? 'No MCQs detected — tap "Copy Sample" to check format!'
         : '✅ Auto-detected ${parsed.length} MCQs! Tap Import All below.');
@@ -288,6 +443,11 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
 
   void _importParsedMcqs() {
     if (_previewParsed.isEmpty) return;
+    if (_previewTopic != _sub.id || _previewTarget != _bulkTarget ||
+        _previewYear != _bulkYear.text || _previewText != _bulkCtrl.text) {
+      _msg('Import destination or source changed. Parse again before importing.');
+      return;
+    }
     final key = _bulkTarget == 'mock' ? 'mockQuestions' : 'pyqQuestions';
     (_curSub()[key] as List).addAll(_previewParsed);
     final count = _previewParsed.length;
@@ -395,6 +555,16 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_authorized) {
+      return Scaffold(appBar: AppBar(title: const Text('Teacher sign-in')),
+        body: Padding(padding: const EdgeInsets.all(20), child: Column(children: [
+          const Text('Connect with an authorized GitHub repository credential. The token stays in memory only.'),
+          TextField(controller: _tokenCtrl, obscureText: true, autocorrect: false,
+            enableSuggestions: false, decoration: const InputDecoration(labelText: 'GitHub token')),
+          if (_loginError != null) Text(_loginError!),
+          FilledButton(onPressed: _busy ? null : _connect, child: Text(_busy ? 'Checking…' : 'Connect')),
+        ])));
+    }
     final d = _curSub(), p = _curPack();
     return DefaultTabController(
       length: 5,
@@ -413,7 +583,8 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                 _msg('JSON copied! 📋');
               },
             ),
-            IconButton(tooltip: 'Token', icon: const Icon(Icons.key_rounded), onPressed: _tokenDialog),
+            IconButton(tooltip: 'Copy recovery draft', icon: const Icon(Icons.restore), onPressed: _busy ? null : _copyRecovery),
+            IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: _busy ? null : _tokenDialog),
           ],
           bottom: const TabBar(
             isScrollable: true,
@@ -432,7 +603,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
         body: Column(
           children: [
             Expanded(
-              child: TabBarView(
+              child: AbsorbPointer(absorbing: _busy, child: TabBarView(
                 children: [
                   // TAB 1: 1-CLICK BULK HTML / PDF MCQ UPLOADER!
                   Column(
@@ -510,10 +681,10 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                             if (_previewParsed.isNotEmpty) ...[
                               const SizedBox(height: 8),
                               const Text('Preview Detected MCQs:', style: TextStyle(fontWeight: FontWeight.bold)),
-                              ..._previewParsed.take(5).map((q) => Card(
+                              ..._previewParsed.map((q) => Card(
                                 child: ListTile(
                                   dense: true,
-                                  title: Text(q['question'], maxLines: 2, overflow: TextOverflow.ellipsis),
+                                  title: Text(q['question']),
                                   subtitle: Text('Ans: Option ${String.fromCharCode(65 + (q['correctIndex'] as int))} • Hindi: ${q['questionHi'] != null ? "Yes ✓" : "No"}'),
                                 ),
                               )),
@@ -637,7 +808,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                     ],
                   ),
                 ],
-              ),
+              )),
             ),
 
             SafeArea(
@@ -650,7 +821,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                   style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32), padding: const EdgeInsets.symmetric(vertical: 13)),
                   onPressed: _busy ? null : _publishLive,
                   icon: Icon(_busy ? Icons.hourglass_top : Icons.rocket_launch_rounded),
-                  label: Text(_busy ? 'Working...' : 'Publish EVERYTHING Live 🚀', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  label: Text(_busy ? 'Working...' : 'Review & publish live', style: const TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ),
             ),

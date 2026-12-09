@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 class LiveDoubtRecord {
   final String id, date, studentEmail, topic, question, aiAnswer, teacherReply, status;
@@ -615,7 +614,7 @@ class TeacherLiveDoubtsTab extends StatefulWidget {
 }
 
 class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
-  String _pin = 'simmee2026';
+  final String _pin = '';
   String _selectedUnit = 'All';
   bool _loading = false;
   List<LiveDoubtRecord> _doubts = [];
@@ -627,13 +626,11 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
   }
 
   Future<void> _init() async {
-    final p = await SharedPreferences.getInstance();
-    _pin = p.getString('simmee_teacher_pin') ?? 'simmee2026';
-    _fetchAll();
+    // Legacy PIN authentication disabled pending verified teacher backend.
   }
 
   Future<void> _fetchAll() async {
-    if (widget.apiUrl.trim().isEmpty) return;
+    if (_pin.isEmpty || widget.apiUrl.trim().isEmpty) return;
     setState(() => _loading = true);
     final list = await AiDoubtApi.listDoubts(
       url: widget.apiUrl,
@@ -700,6 +697,7 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
 
   @override
   Widget build(BuildContext context) {
+    if (_pin.isEmpty) return const Center(child: Text('Secure teacher backend authorization required.'));
     if (widget.apiUrl.trim().isEmpty) {
       return const Center(
         child: Padding(

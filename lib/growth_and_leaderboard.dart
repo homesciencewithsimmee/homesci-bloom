@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_and_batch_screens.dart';
 import 'remote_app_config.dart';
 
@@ -257,7 +256,7 @@ class TeacherStudentsTab extends StatefulWidget {
 }
 
 class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
-  String _pin = 'simmee2026';
+  final String _pin = '';
   String _packId = 'homesci_complete_jrf_combo';
   bool _loading = false;
   int _total = 0, _today = 0;
@@ -270,14 +269,18 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
     _init();
   }
 
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _init() async {
-    final p = await SharedPreferences.getInstance();
-    _pin = p.getString('simmee_teacher_pin') ?? 'simmee2026';
-    _refresh();
+    // Legacy PIN authentication disabled pending verified teacher backend.
   }
 
   Future<void> _refresh() async {
-    if (widget.apiUrl.trim().isEmpty) return;
+    if (_pin.isEmpty || widget.apiUrl.trim().isEmpty) return;
     setState(() => _loading = true);
     final res = await GrowthApi.fetchTeacherStudents(widget.apiUrl, _pin);
     if (mounted) {
@@ -296,6 +299,7 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
   }
 
   Future<void> _unlockNow() async {
+    if (_pin.isEmpty) return;
     final em = _emailCtrl.text.trim().toLowerCase();
     if (em.isEmpty) return;
     setState(() => _loading = true);
@@ -324,6 +328,7 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
 
   @override
   Widget build(BuildContext context) {
+    if (_pin.isEmpty) return const Center(child: Text('Secure teacher backend authorization required.'));
     if (widget.apiUrl.trim().isEmpty) {
       return const Center(
         child: Padding(
