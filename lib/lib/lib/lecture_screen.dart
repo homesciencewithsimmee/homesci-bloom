@@ -203,10 +203,6 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
         ? widget.subTopic.videos[_activeVideoIndex].title
         : widget.subTopic.titleFor(hi);
 
-    // Exact natural 16:9 height of FeminineVideoFrame so all 4 sides of border show cleanly & ads fit properly!
-    final screenW = MediaQuery.of(context).size.width;
-    final exactVideoFrameH = ((screenW - 32) * 9 / 16) + 54;
-
     final Widget videoOrUpcoming = !hasVideo
         ? UpcomingLectureAnimation(
             isHindi: hi,
@@ -289,32 +285,19 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                 ),
               ],
             ),
-            body: Stack(
-              children: [
-                // 1. Video Player in complete 4-sided Rose-Gold Frame (stays alive when Full-Screen Study covers it!)
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: FeminineVideoFrame(
-                    player: videoOrUpcoming,
-                    unitBadge:
-                        '${widget.unit.romanNumeral} • ${widget.subTopic.code}',
-                    accentColor: widget.unit.color,
-                    onRetry: hasVideo ? _reloadCurrentVideo : null,
-                  ),
-                ),
-
-                // 2. Study Content Panel (slides smoothly to 100% Full Screen while video keeps playing!)
-                AnimatedPadding(
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeOutCubic,
-                  padding: EdgeInsets.only(
-                    top: _isFullScreenStudy ? 0 : exactVideoFrameH,
-                  ),
-                  child: Material(
+            body: LectureStudyTabLayout(
+              isFullScreenStudy: _isFullScreenStudy,
+              videoFrame: FeminineVideoFrame(
+                player: videoOrUpcoming,
+                unitBadge: '${widget.unit.romanNumeral} • ${widget.subTopic.code}',
+                accentColor: widget.unit.color,
+                onRetry: hasVideo ? _reloadCurrentVideo : null,
+              ),
+              studyPanelBuilder: (context, hideLectureHeader) => Material(
                     color: const Color(0xFFFDF7FA),
                     child: Column(
                       children: [
-                        if (!_isFullScreenStudy)
+                        if (!hideLectureHeader)
                           Container(
                             color: Colors.white,
                             padding: const EdgeInsets.symmetric(
@@ -512,8 +495,6 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                       ],
                     ),
                   ),
-                ),
-              ],
             ),
           ),
 
@@ -1337,12 +1318,10 @@ class _PracticeMockTabState extends State<PracticeMockTab>
             onToggleFullScreen: widget.onToggleFullScreen,
           ),
           Expanded(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
+            child: PracticeStartScroll(
                 child: Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(22),
+                    padding: const EdgeInsets.all(16),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -1378,6 +1357,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton.icon(
+                            key: const ValueKey('start-practice-mock'),
                             onPressed: _start,
                             style: FilledButton.styleFrom(
                               backgroundColor: widget.accentColor,
@@ -1393,7 +1373,6 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                     ),
                   ),
                 ),
-              ),
             ),
           ),
         ],

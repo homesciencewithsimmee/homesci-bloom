@@ -86,13 +86,7 @@ jobs:
               ls = re.sub(r"void _openAskDoubtSheet\(bool hi\) \{[\s\S]*?(?=\n  @override\n  void dispose\(\))", new_fn + "\n", ls, count=1)
               ls = re.sub(r"const Positioned\.fill\(\s*child:\s*CuteStudyBuddyOverlay\(active:\s*true\),\s*\)", "Positioned.fill(child: CuteStudyBuddyOverlay(active: ConfigScope.of(context).showBouncingEmojis))", ls)
               ls = ls.replace("child: Text(hi ? 'पुनः प्रयास' : 'Reset'),\n                              ),", "child: Text(hi ? 'पुनः प्रयास' : 'Reset'),\n                              ),\n                            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Report', icon: const Icon(Icons.flag_outlined, size: 17, color: Colors.grey), onPressed: () => showReportQuestionDialog(context: context, questionText: q.textFor(hi), isHindi: hi)),", 1)
-              ls = re.sub(
-                  r"body:\s*Stack\(\s*children:\s*\[\s*// 1\.[^\n]*\n\s*Align\(\s*alignment:\s*Alignment\.topCenter,\s*child:\s*(FeminineVideoFrame\([\s\S]*?\)),\s*\),\s*// 2\.[^\n]*\n\s*AnimatedPadding\([\s\S]*?child:\s*Material\(",
-                  r"body: ResponsiveVideoStudyLayout(\n              isFullScreenStudy: _isFullScreenStudy,\n              videoFrame: \1,\n              studyPanel: Material(",
-                  ls,
-                  count=1,
-              )
-              ls = re.sub(r"(\),\s*\),\s*)\),\s*\],\s*(\),\s*\),\s*if \(_celebrate\))", r"\1\2", ls, count=1)
+              # Responsive study layout is now maintained directly in lecture_screen.dart.
               open("lib/lecture_screen.dart", "w", encoding="utf-8").write(ls)
 
           # 3. main.dart: Search + Offline Banner + Update Checker + Dark Mode + Responsive Shell!
@@ -144,6 +138,7 @@ jobs:
         run: |
           flutter pub get
           dart test/practice_logic_check.dart
+          flutter test test/practice_layout_test.dart
           flutter build apk --release --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk
 

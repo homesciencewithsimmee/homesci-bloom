@@ -20,5 +20,9 @@ dependencies:
   file_picker: ^13.0.0
   syncfusion_flutter_pdf: ^35.2.15
 
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
 flutter:
   uses-material-design: true

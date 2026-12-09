@@ -121,3 +121,51 @@ class ResponsiveVideoStudyLayout extends StatelessWidget {
     );
   }
 }
+
+/// Reserve the entire study area for the Mock tab, without changing the
+/// user's manual full-screen preference. Uses the shared TabController so
+/// both tapping a tab and swiping between tabs update the layout.
+class LectureStudyTabLayout extends StatelessWidget {
+  final Widget videoFrame;
+  final bool isFullScreenStudy;
+  final Widget Function(BuildContext, bool) studyPanelBuilder;
+
+  const LectureStudyTabLayout({
+    super.key,
+    required this.videoFrame,
+    required this.isFullScreenStudy,
+    required this.studyPanelBuilder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tabs = DefaultTabController.of(context);
+    return AnimatedBuilder(
+      animation: tabs,
+      builder: (context, _) {
+        final hideLectureHeader = isFullScreenStudy || tabs.index == 2;
+        return ResponsiveVideoStudyLayout(
+          isFullScreenStudy: hideLectureHeader,
+          videoFrame: videoFrame,
+          studyPanel: studyPanelBuilder(context, hideLectureHeader),
+        );
+      },
+    );
+  }
+}
+
+/// A bounded, independently scrollable pre-test card. Unlike Center + Column,
+/// this does not overflow or hide the start button in a short viewport.
+class PracticeStartScroll extends StatelessWidget {
+  final Widget child;
+  const PracticeStartScroll({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      key: const ValueKey('practice-start-scroll'),
+      padding: const EdgeInsets.all(12),
+      children: [child],
+    );
+  }
+}
