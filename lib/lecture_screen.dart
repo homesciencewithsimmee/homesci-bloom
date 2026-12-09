@@ -237,12 +237,12 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                     onRetry: hasVideo ? _reloadCurrentVideo : null,
                   ),
               studyPanel: Material(
-                    color: const Color(0xFFFDF7FA),
+                    color: Theme.of(context).colorScheme.surface,
                     child: Column(
                       children: [
                         if (!_isFullScreenStudy)
                           Container(
-                            color: Colors.white,
+                            color: Theme.of(context).colorScheme.surface,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 4,
@@ -330,7 +330,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
 
                         // 3 Tabs: Notes | PYQs | Mock
                         Container(
-                          color: Colors.white,
+                          color: Theme.of(context).colorScheme.surface,
                           child: TabBar(
                             labelColor: widget.unit.color,
                             unselectedLabelColor: Colors.grey.shade600,
@@ -398,8 +398,8 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                               horizontal: 14,
                               vertical: 7,
                             ),
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.surface,
                               border: Border(
                                 top: BorderSide(color: Color(0xFFF3D1E0)),
                               ),
@@ -471,11 +471,13 @@ class _ContentTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      color: const Color(0xFFFFF2F7),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Wrap(
+        spacing: 8, runSpacing: 4, alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Row(
+          Wrap(
+            spacing: 4, runSpacing: 4,
             children: [
               InkWell(
                 onTap: () => onToggleLang(!localHi),
@@ -484,7 +486,7 @@ class _ContentTopBar extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.surface,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: accentColor),
                   ),
@@ -520,7 +522,7 @@ class _ContentTopBar extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: (isFullScreen ?? false)
                           ? accentColor
-                          : Colors.white,
+                          : Theme.of(context).colorScheme.surface,
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: accentColor),
                     ),
@@ -605,6 +607,7 @@ class _NotesTabState extends State<NotesTab>
           isFullScreen: widget.isFullScreen,
           onToggleFullScreen: widget.onToggleFullScreen,
           trailing: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               IconButton(
                 icon: const Icon(Icons.text_decrease, size: 18),
@@ -625,6 +628,7 @@ class _NotesTabState extends State<NotesTab>
         ),
         Expanded(
           child: Container(
+            // Authored HTML uses its own light palette; keep text/background compatible.
             color: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: HtmlWidget(
@@ -737,7 +741,7 @@ class NtaQuestionHeader extends StatelessWidget {
                 ),
                 ...rows.map(
                   (row) => TableRow(
-                    decoration: const BoxDecoration(color: Colors.white),
+                    decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface),
                     children: [
                       Padding(
                         padding: const EdgeInsets.all(8),
@@ -875,19 +879,19 @@ class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
                         const SizedBox(height: 12),
                         ...List.generate(opts.length, (optIdx) {
                           Color border = Colors.grey.shade300;
-                          Color bg = Colors.white;
+                          Color bg = Theme.of(context).colorScheme.surface;
                           IconData? icon;
                           Color? iconColor;
 
                           if (answered) {
                             if (optIdx == q.correctIndex) {
                               border = Colors.green;
-                              bg = Colors.green.shade50;
+                              bg = Colors.green.withAlpha(35);
                               icon = Icons.check_circle;
                               iconColor = Colors.green;
                             } else if (optIdx == picked) {
                               border = Colors.red;
-                              bg = Colors.red.shade50;
+                              bg = Colors.red.withAlpha(35);
                               icon = Icons.cancel;
                               iconColor = Colors.red;
                             }
@@ -1272,7 +1276,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                         label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),
                       ),
                       ShareMockScoreButton(testTitle: widget.title, correct: correct, total: _questions.length, isHindi: hi),
-                      TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeaderboardScreen())), child: const Text('Leaderboard')),
+                      TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeaderboardScreen())), child: Text(hi ? 'लीडरबोर्ड' : 'Leaderboard')),
                     ],
                   ),
                 ),
@@ -1366,10 +1370,10 @@ class _PracticeMockTabState extends State<PracticeMockTab>
             padding: const EdgeInsets.all(15),
             children: [
               Wrap(spacing: 8, children: [
-                OutlinedButton.icon(onPressed: () => showNtaQuestionPalette(context: context, total: _questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) { if (mounted && !_submitted) setState(() => _idx = i); }), icon: const Icon(Icons.grid_view), label: const Text('Questions')),
-                OutlinedButton.icon(onPressed: () => setState(() { if (!_flagged.remove(_idx)) _flagged.add(_idx); }), icon: Icon(_flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag), label: const Text('Review')),
-                TextButton(onPressed: () => setState(() => _answers.remove(_idx)), child: const Text('Clear answer')),
-                TextButton(onPressed: _confirmSubmit, child: const Text('Submit test')),
+                OutlinedButton.icon(onPressed: () => showNtaQuestionPalette(context: context, total: _questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) { if (mounted && !_submitted) setState(() => _idx = i); }), icon: const Icon(Icons.grid_view), label: Text(hi ? 'प्रश्न' : 'Questions')),
+                OutlinedButton.icon(onPressed: () => setState(() { if (!_flagged.remove(_idx)) _flagged.add(_idx); }), icon: Icon(_flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag), label: Text(hi ? 'समीक्षा' : 'Review')),
+                TextButton(onPressed: () => setState(() => _answers.remove(_idx)), child: Text(hi ? 'उत्तर हटाएँ' : 'Clear answer')),
+                TextButton(onPressed: _confirmSubmit, child: Text(hi ? 'टेस्ट जमा करें' : 'Submit test')),
               ]),
               NtaQuestionHeader(q: q, accentColor: widget.accentColor, isHi: hi),
               const SizedBox(height: 14),
@@ -1384,7 +1388,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                       decoration: BoxDecoration(
                         color: selected
                             ? widget.accentColor.withAlpha(24)
-                            : Colors.white,
+                            : Theme.of(context).colorScheme.surface,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: selected
@@ -1422,9 +1426,9 @@ class _PracticeMockTabState extends State<PracticeMockTab>
         ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          color: Colors.white,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          color: Theme.of(context).colorScheme.surface,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween, spacing: 8, runSpacing: 4,
             children: [
               OutlinedButton(
                 onPressed: _idx > 0 ? () => setState(() => _idx--) : null,

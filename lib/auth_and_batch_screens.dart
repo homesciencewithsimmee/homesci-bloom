@@ -639,7 +639,7 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'Complete 10-Unit Video Lectures, Interactive Notes,\nTimed Mock Tests & Previous Year Questions',
+                  'Complete 13-Section Video Lectures, Interactive Notes,\nTimed Mock Tests & Previous Year Questions',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13.5,

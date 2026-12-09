@@ -9,6 +9,10 @@ import 'premium_store.dart';
 import 'remote_app_config.dart';
 import 'student_extra_screens.dart';
 import 'cloud_sync.dart';
+import 'settings_and_theme.dart';
+import 'polish_features.dart';
+import 'responsive_layout.dart';
+import 'growth_and_leaderboard.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +31,8 @@ Future<void> main() async {
   );
 
   final configController = RemoteConfigController();
+  final themeController = ThemeModeController();
+  await themeController.load();
   final appController = StudyAppController();
   final sessionController = UserSessionController();
   final billingController = PremiumBillingController();
@@ -44,7 +50,7 @@ Future<void> main() async {
   );
 
   runApp(
-    CloudSyncScope(controller: cloud, child: ConfigScope(
+    ThemeModeScope(controller: themeController, child: CloudSyncScope(controller: cloud, child: ConfigScope(
       controller: configController,
       child: BillingScope(
         controller: billingController,
@@ -56,7 +62,7 @@ Future<void> main() async {
           ),
         ),
       ),
-    )),
+    ))),
   );
 }
 
@@ -72,33 +78,10 @@ class HomeScienceWithSimmeeApp extends StatelessWidget {
       title: cfg.appNameEn,
       debugShowCheckedModeBanner: false,
       scrollBehavior: const FluentScrollBehavior(),
-      builder: (context, child) {
-        final mq = MediaQuery.of(context);
-        return MediaQuery(
-          data: mq.copyWith(textScaler: TextScaler.linear(cfg.fontScale)),
-          child: child!,
-        );
-      },
-      theme: ThemeData(
-        fontFamily: cfg.fontFamily,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: cfg.primaryColor,
-          primary: cfg.primaryColor,
-          secondary: cfg.secondaryColor,
-          surface: cfg.bgColor,
-        ),
-        useMaterial3: true,
-        scaffoldBackgroundColor: cfg.bgColor,
-        cardTheme: CardThemeData(
-          color: Colors.white,
-          surfaceTintColor: Colors.white,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: cfg.primaryColor.withAlpha(50), width: 1),
-          ),
-        ),
-      ),
+      // Preserve the system's (including nonlinear) accessibility text scaler.
+      themeMode: ThemeModeScope.of(context).themeMode,
+      theme: ThemeModeController.buildLightTheme(cfg),
+      darkTheme: ThemeModeController.buildDarkTheme(cfg),
       home: const FeminineSplashScreen(child: RootFlowGate()),
     );
   }
@@ -148,7 +131,23 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
-  int _tab = 0;
+  String _tabId = 'home';
+  bool _updateCheckQueued = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final cfg = ConfigScope.of(context);
+    if (!_updateCheckQueued) {
+      _updateCheckQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _updateCheckQueued = false;
+        if (!mounted) return;
+        AppUpdateHelper.checkAndShow(context, remoteLatestVersion: cfg.latestAppVersion,
+          updateUrl: cfg.updateUrl, isHindi: SessionScope.of(context).isHindi);
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -174,7 +173,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     }
   }
 
-  void _goTo(int idx) => setState(() => _tab = idx);
+  void _goTo(String id) => setState(() => _tabId = id);
 
   @override
   Widget build(BuildContext context) {
@@ -184,9 +183,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
     // Build dynamic tab list from Teacher's remote config
     final pages = <Widget>[];
+    final tabIds = <String>[];
     final titles = <String>[];
     final navItems = <NavigationDestination>[];
 
+    tabIds.add('home');
     pages.add(DashboardScreen(onJumpTab: _goTo));
     titles.add(cfg.appName(hi));
     navItems.add(
@@ -198,6 +199,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     );
 
     if (cfg.showCutoffTab) {
+      tabIds.add('cutoff');
       pages.add(CutoffScreen(isHindi: hi));
       titles.add(AppStrings.t('cutoffs_title', hi));
       navItems.add(
@@ -209,6 +211,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       );
     }
 
+    tabIds.add('practice');
     pages.add(const PracticeHubScreen());
     titles.add(hi ? cfg.tabPracticeHi : cfg.tabPracticeEn);
     navItems.add(
@@ -219,6 +222,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       ),
     );
 
+    tabIds.add('premium');
     pages.add(const SpecialTestSeriesStoreScreen(embedded: true));
     titles.add(AppStrings.t('premium_series', hi));
     navItems.add(
@@ -233,7 +237,8 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     // Add Teacher's Custom Tabs directly into Bottom Bar (up to 5 total tabs; extras appear in Drawer!)
     for (final ct in cfg.customTabs) {
       if (navItems.length < 5) {
-        pages.add(CustomRemoteTabPage(tab: ct));
+        tabIds.add('custom:${ct.id}');
+        pages.add(CustomRemoteTabPage(key: ValueKey(ct.id), tab: ct));
         titles.add(ct.titleFor(hi));
         navItems.add(
           NavigationDestination(
@@ -245,12 +250,13 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       }
     }
 
-    final safeTab = _tab.clamp(0, pages.length - 1);
+    final found = tabIds.indexOf(_tabId);
+    final safeTab = found < 0 ? 0 : found;
 
     return PopScope(
       canPop: safeTab == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && safeTab != 0) _goTo(0);
+        if (!didPop && safeTab != 0) _goTo('home');
       },
       child: Scaffold(
         appBar: AppBar(
@@ -262,6 +268,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5),
           ),
           actions: [
+            IconButton(tooltip: hi ? 'खोजें' : 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Navigator.push(context, FloralPageRoute(page: const GlobalSyllabusSearchScreen()))),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               decoration: BoxDecoration(
@@ -291,18 +298,18 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
               icon: const Icon(Icons.settings_rounded),
               onPressed: () => Navigator.push(
                 context,
-                FloralPageRoute(page: const SettingsScreen()),
+                FloralPageRoute(page: const EnhancedSettingsScreen()),
               ),
             ),
           ],
         ),
-        drawer: _SimmeeDrawer(onSelectTab: _goTo, seriesTabIdx: cfg.showCutoffTab ? 3 : 2),
-        body: FluidTabTransition(activeIndex: safeTab, child: pages[safeTab]),
+        drawer: _SimmeeDrawer(onSelectTab: _goTo),
+        body: Column(children: [const OfflineModeBanner(), Expanded(child: ResponsiveCenterBox(maxWidth: 960, child: KeyedSubtree(key: ValueKey(tabIds[safeTab]), child: pages[safeTab])))]),
         bottomNavigationBar: NavigationBar(
-          backgroundColor: Colors.white,
+          backgroundColor: Theme.of(context).colorScheme.surface,
           indicatorColor: cfg.primaryColor.withAlpha(35),
           selectedIndex: safeTab,
-          onDestinationSelected: _goTo,
+          onDestinationSelected: (i) => _goTo(tabIds[i]),
           destinations: navItems,
         ),
       ),
@@ -311,12 +318,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 }
 
 class _SimmeeDrawer extends StatelessWidget {
-  final void Function(int) onSelectTab;
-  final int seriesTabIdx;
+  final void Function(String) onSelectTab;
 
   const _SimmeeDrawer({
     required this.onSelectTab,
-    required this.seriesTabIdx,
   });
 
   @override
@@ -328,7 +333,7 @@ class _SimmeeDrawer extends StatelessWidget {
     final hi = session.isHindi;
 
     return Drawer(
-      backgroundColor: cfg.bgColor,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
@@ -385,7 +390,7 @@ class _SimmeeDrawer extends StatelessWidget {
               Navigator.pop(context);
               Navigator.push(
                 context,
-                FloralPageRoute(page: const SettingsScreen()),
+                FloralPageRoute(page: const EnhancedSettingsScreen()),
               );
             },
           ),
@@ -402,7 +407,7 @@ class _SimmeeDrawer extends StatelessWidget {
             title: Text(AppStrings.t('premium_series', hi)),
             onTap: () {
               Navigator.pop(context);
-              onSelectTab(seriesTabIdx);
+              onSelectTab('premium');
             },
           ),
           ListTile(
@@ -441,6 +446,7 @@ class _SimmeeDrawer extends StatelessWidget {
               );
             },
           ),
+          ListTile(leading: const Icon(Icons.emoji_events_rounded), title: Text(hi ? 'लीडरबोर्ड' : 'Leaderboard'), onTap: () { Navigator.pop(context); Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())); }),
           ListTile(
             leading: const Icon(Icons.logout_rounded, color: Colors.redAccent),
             title: Text(AppStrings.t('sign_out', hi)),
@@ -460,7 +466,7 @@ class _SimmeeDrawer extends StatelessWidget {
 // ==========================================
 
 class DashboardScreen extends StatelessWidget {
-  final void Function(int) onJumpTab;
+  final void Function(String) onJumpTab;
   const DashboardScreen({super.key, required this.onJumpTab});
 
   @override
@@ -671,13 +677,13 @@ class DashboardScreen extends StatelessWidget {
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 10),
-        GridView.count(
-          crossAxisCount: 2,
+        GridView(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: AppResponsive.studioColumns(MediaQuery.sizeOf(context).width),
+            crossAxisSpacing: 12, mainAxisSpacing: 12,
+            mainAxisExtent: 80 + MediaQuery.textScalerOf(context).scale(64)),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 1.55,
           children: [
             _StudioTile(
               title: AppStrings.t('syllabus', hi),
@@ -704,7 +710,7 @@ class DashboardScreen extends StatelessWidget {
               subtitle: AppStrings.t('premium_sub', hi),
               icon: Icons.workspace_premium_rounded,
               color: cfg.secondaryColor,
-              onTap: () => onJumpTab(cfg.showCutoffTab ? 3 : 2),
+              onTap: () => onJumpTab('premium'),
             ),
             _StudioTile(
               title: AppStrings.t('analytics', hi),
@@ -765,7 +771,7 @@ class _StudioTile extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: color.withAlpha(45)),
         ),
@@ -1069,7 +1075,7 @@ class PracticeHubScreen extends StatelessWidget {
       child: Column(
         children: [
           Container(
-            color: Colors.white,
+            color: Theme.of(context).colorScheme.surface,
             child: TabBar(
               labelColor: cfg.primaryColor,
               indicatorColor: cfg.primaryColor,
