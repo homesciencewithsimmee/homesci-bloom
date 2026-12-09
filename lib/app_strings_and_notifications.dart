@@ -546,10 +546,29 @@ class _BouncingBuddy {
   });
 }
 
+// Each buddy has its own primary glow; secondary shades are derived from it.
+const studyBuddyGlowColors = <String,Color>{
+  '🐠': Color(0xFFFF8A38), '🐟': Color(0xFF42A5F5), '🐡': Color(0xFFE5B338),
+  '🐬': Color(0xFF18C7D9), '🐳': Color(0xFF536DFE), '🐙': Color(0xFFEF5350),
+  '🦄': Color(0xFFB388FF), '🦋': Color(0xFF9C64E7), '🌸': Color(0xFFFF82B2),
+  '🌺': Color(0xFFEB2877), '🎀': Color(0xFFD50068), '🧸': Color(0xFFC98B63),
+  '🍓': Color(0xFFFF4567), '🧁': Color(0xFFCE93D8), '🐥': Color(0xFFFFD54F),
+  '🦢': Color(0xFF90A4D4), '✨': Color(0xFFFFB300), '🌷': Color(0xFFE866A9),
+  '🐝': Color(0xFFB4A31C), '🍭': Color(0xFFFF709C),
+};
+List<Color> studyBuddyHeartPalette(String emoji) {
+  final primary = studyBuddyGlowColors[emoji] ?? const Color(0xFFFF82B2);
+  return [primary, Color.lerp(primary, Colors.white, .38)!,
+    Color.lerp(primary, const Color(0xFFFFF0AA), .24)!,
+    Color.lerp(primary, const Color(0xFFE1B8FF), .30)!];
+}
+
 class _HeartBurst {
   final double cx, cy;
+  final List<Color> palette;
+  final int pattern;
   double age = 0.0;
-  _HeartBurst({required this.cx, required this.cy});
+  _HeartBurst({required this.cx, required this.cy, required this.palette, required this.pattern});
 }
 
 class CuteStudyBuddyOverlay extends StatefulWidget {
@@ -670,7 +689,7 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
     for (final h in _bursts) {
       h.age += dt;
     }
-    _bursts.removeWhere((h) => h.age >= 0.85);
+    _bursts.removeWhere((h) => h.age >= 1.15);
 
     setState(() {});
   }
@@ -680,7 +699,8 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
     HapticFeedback.lightImpact();
     setState(() {
       _buddies.remove(buddy);
-      _bursts.add(_HeartBurst(cx: buddy.x + 22, cy: buddy.y + 22));
+      _bursts.add(_HeartBurst(cx: buddy.x + 22, cy: buddy.y + 22,
+        palette: studyBuddyHeartPalette(buddy.emoji), pattern: _pool.indexOf(buddy.emoji)));
     });
   }
 
@@ -723,16 +743,21 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
               for (int i = 0; i < 7; i++)
                 Positioned(
                   left: burst.cx - 10 +
-                      math.cos(i * 2 * math.pi / 7) * burst.age * 64,
+                      math.cos(i * 2 * math.pi / 7 + burst.pattern * .31) * burst.age * (58 + (burst.pattern % 4)*12),
                   top: burst.cy - 10 +
-                      math.sin(i * 2 * math.pi / 7) * burst.age * 64 -
-                      burst.age * 24,
+                      math.sin(i * 2 * math.pi / 7 + burst.pattern * .31) * burst.age * 70 -
+                      burst.age * 30,
                   child: IgnorePointer(
                     child: Opacity(
-                      opacity: (1 - burst.age / 0.85).clamp(0.0, 1.0).toDouble(),
-                      child: Text(
-                        const ['💗', '💛', '💚', '💙', '💜', '🧡', '❤️'][i],
-                        style: const TextStyle(fontSize: 20),
+                      opacity: (1 - burst.age / 1.15).clamp(0.0, 1.0).toDouble(),
+                      child: Icon(Icons.favorite_rounded,
+                        key: ValueKey('study-heart-$i'),
+                        size: 16.0 + (i % 3) * 5,
+                        color: burst.palette[i % burst.palette.length],
+                        shadows: [
+                          Shadow(color: burst.palette[i % burst.palette.length], blurRadius: 12),
+                          const Shadow(color: Colors.white, blurRadius: 4),
+                        ],
                       ),
                     ),
                   ),

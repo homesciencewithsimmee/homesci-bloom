@@ -136,7 +136,15 @@ class UserSessionController extends ChangeNotifier {
     _userGmail = null; _userName = null; _selectedBatchId = null; _selectedBatchTitle = null;
     _isHindi = false; _hasChosenLanguage = false;
   }
-  Future<void> load() async { _reset(); notifyListeners(); }
+  Future<void> load() async {
+    _reset();
+    final account = await PilotBackend.restoreSession();
+    if (account != null) {
+      await loginWithGoogleAccount(account.email, account.displayName);
+    } else {
+      notifyListeners();
+    }
+  }
   Future<void> loginWithGoogleAccount(String email, String? name) async {
     final normalized = email.trim().toLowerCase();
     if (PilotBackend.email != normalized) throw StateError('Verified Google login required.');

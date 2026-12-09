@@ -51,20 +51,28 @@ class _TeacherLoginGate extends StatefulWidget {
 class _TeacherLoginGateState extends State<_TeacherLoginGate> {
   bool _busy = false, _allowed = false;
   String? _error;
-  Future<void> _login() async {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _login(restore: true); });
+  }
+  Future<void> _login({bool restore = false}) async {
     if (_busy) return;
     setState(() { _busy = true; _error = null; });
     try {
-      await PilotBackend.signIn();
+      final account = restore ? await PilotBackend.restoreSession() : await PilotBackend.signIn();
+      if (!mounted || account == null) return;
       final result = await PilotBackend.post({'action': 'teacher_students', 'limit': 1});
+      if (!mounted) return;
       if (result['ok'] != true) {
-        await PilotBackend.signOut();
-        throw StateError('Teacher account not authorized.');
+        setState(() => _error = result['error'] == 'FORBIDDEN'
+          ? 'This account is not authorized for teacher access. Choose your teacher account.'
+          : 'Teacher access could not be verified. Retry with a connection.');
+        return;
       }
-      if (mounted) setState(() => _allowed = true);
+      setState(() => _allowed = true);
     } catch (_) {
-      await PilotBackend.signOut();
-      if (mounted) setState(() => _error = 'Sign in with your authorized teacher Google account and try again.');
+      if (mounted) setState(() => _error = 'Could not verify teacher access. Retry or choose your authorized account.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -83,8 +91,9 @@ class _TeacherLoginGateState extends State<_TeacherLoginGate> {
           const Text('Teacher access requires a verified Google account.'),
           const SizedBox(height: 16),
           if (_error != null) Text(_error!),
-          FilledButton(onPressed: _busy ? null : _login,
-            child: Text(_busy ? 'Checking access…' : 'Sign in with Google')),
+          FilledButton(onPressed: _busy ? null : () => _login(restore: true),
+            child: Text(_busy ? 'Checking access…' : 'Restore teacher session')),
+          TextButton(onPressed: _busy ? null : () => _login(), child: const Text('Sign in or choose Google account')),
         ],
       ))),
     );

@@ -3,6 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/app_strings_and_notifications.dart';
 
 void main() {
+  test('all twenty buddies have distinct primary glow colors', () {
+    expect(studyBuddyGlowColors.length, 20);
+    expect(studyBuddyGlowColors.values.toSet().length, 20);
+    expect(studyBuddyHeartPalette('🌸').first, isNot(studyBuddyHeartPalette('🐬').first));
+  });
   testWidgets('buddy appears after three minutes and pops into colored hearts', (tester) async {
     var backgroundTaps = 0;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Stack(children: [
@@ -22,8 +27,9 @@ void main() {
     await tester.tap(buddies);
     await tester.pump();
     expect(buddies, findsNothing);
-    for (final heart in ['💗', '💛', '💚', '💙', '💜', '🧡', '❤️']) {
-      expect(find.text(heart), findsOneWidget);
+    for (var i=0;i<7;i++) {
+      final icon = tester.widget<Icon>(find.byKey(ValueKey('study-heart-$i')));
+      expect(icon.shadows, isNotEmpty);
     }
     await tester.pumpWidget(const SizedBox.shrink());
   });
