@@ -16,17 +16,21 @@ class VideoItem {
   final String title;
   final String youtubeVideoId;
   final String duration;
+  final String? notesHtml, notesHtmlHi;
 
   const VideoItem({
     required this.title,
     required this.youtubeVideoId,
     required this.duration,
+    this.notesHtml, this.notesHtmlHi,
   });
 
   factory VideoItem.fromJson(Map<String, dynamic> j) => VideoItem(
         title: j['title'] ?? '',
         youtubeVideoId: j['youtubeVideoId'] ?? '',
         duration: j['duration'] ?? '15:00',
+        notesHtml: j['notesHtml'] is String ? j['notesHtml'] : null,
+        notesHtmlHi: j['notesHtmlHi'] is String ? j['notesHtmlHi'] : null,
       );
 }
 

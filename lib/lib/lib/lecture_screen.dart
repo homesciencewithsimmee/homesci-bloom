@@ -204,6 +204,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
     final isDone = app.isCompleted(widget.subTopic.id);
     final isSaved = app.isBookmarked(widget.subTopic.id);
     final hasVideo = _hasUploadedVideo(_activeVideoIndex);
+    final activeVideo = widget.subTopic.videos.isNotEmpty ? widget.subTopic.videos[_activeVideoIndex] : null;
     final activeTitle = widget.subTopic.videos.isNotEmpty
         ? widget.subTopic.videos[_activeVideoIndex].title
         : widget.subTopic.titleFor(hi);
@@ -430,9 +431,9 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                               TabBarView(
                                 children: [
                                   NotesTab(
-                                    notesEn: widget.subTopic.notesContent,
-                                    notesHi: widget.subTopic.notesContentHi ??
-                                        widget.subTopic.notesContent,
+                                    key: ValueKey('notes-${_activeVideoIndex}'),
+                                    notesEn: activeVideo?.notesHtml ?? widget.subTopic.notesContent,
+                                    notesHi: activeVideo?.notesHtmlHi ?? activeVideo?.notesHtml ?? widget.subTopic.notesContentHi ?? widget.subTopic.notesContent,
                                     accentColor: widget.unit.color,
                                     isFullScreen: _isFullScreenStudy,
                                     onToggleFullScreen: _toggleFullScreenStudy,

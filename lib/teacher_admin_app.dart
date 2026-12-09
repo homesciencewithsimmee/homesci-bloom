@@ -6,6 +6,7 @@ import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'mcq_bulk_parser.dart';
+import 'teacher_content_studio.dart';
 import 'models_and_data.dart';
 import 'remote_app_config.dart';
 import 'syllabus_data.dart';
@@ -151,7 +152,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   Future<void> _saveLocal() async {
     final draft = _buildJson();
     final p = await SharedPreferences.getInstance();
-    await p.setString(_draftKey, draft);
+    if (!await p.setString(_draftKey, draft)) throw StateError('Draft save failed');
   }
 
   Map<String, dynamic> _curSub() => _subStore.putIfAbsent(_sub.id, () => {
@@ -206,7 +207,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     } catch (_) {}
   }
 
-  String _buildJson() {
+  String _buildJson({bool includePrivate = true}) {
     final subs = _subStore.values.where((d) =>
         (d['videos'] as List).isNotEmpty ||
         (d['notesHtml'] as String).trim().isNotEmpty ||
@@ -220,7 +221,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     return const JsonEncoder.withIndent('  ').convert({
       'appConfig': _appConfig.toJson(),
       'subTopics': subs,
-      'specialPacks': packs,
+      if (includePrivate) 'specialPacks': packs,
     });
   }
 
@@ -379,6 +380,47 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     _msg('Video added! 🎬');
   }
 
+  Future<void> _saveStudioTopic(String id, String key, dynamic value) async {
+    if (_busy || _sub.id != id || !mounted) throw const FormatException('Topic changed. Select files again.');
+    final d = _curSub();
+    final previous = d[key];
+    setState(() { _busy = true; d[key] = value; });
+    try { await _saveLocal(); }
+    catch (_) { d[key] = previous; rethrow; }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+  Future<void> _saveStudioVideo(String id, Map<String,dynamic> video) async {
+    if (_sub.id != id) throw const FormatException('Topic changed. Select files again.');
+    final videos = List<Map<String,dynamic>>.from(_curSub()['videos'] as List);
+    if (videos.any((v) => v['youtubeVideoId'] == video['youtubeVideoId'])) {
+      throw const FormatException('This video is already in the topic. Remove the old draft entry first to replace it.');
+    }
+    await _saveStudioTopic(id, 'videos', [...videos, video]);
+  }
+  Future<void> _saveStudioPremium(String packId, List<Map<String,dynamic>> questions) async {
+    if (_busy || _packId != packId || !mounted) throw const FormatException('Pack changed. Select files again.');
+    final p = _curPack(), previous = p['exclusiveMocks'];
+    setState(() { _busy = true; p['exclusiveMocks'] = questions; });
+    try { await _saveLocal(); }
+    catch (_) { p['exclusiveMocks'] = previous; rethrow; }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+  Widget _studioTab() {
+    final id = _sub.id, d = _curSub();
+    return Column(children: [
+      _topicPickerBar(),
+      Expanded(child: ListView(key: ValueKey('studio-$id'),padding: const EdgeInsets.all(12),children: [
+        const Text('Quick Upload Studio',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
+        const Text('Select a topic, upload matching files, review and save. Drafts are saved on this teacher account. Live publishing remains disabled in staging.'),
+        Text('${(d['videos'] as List).length} lectures • ${(d['pyqQuestions'] as List).length} PYQs • ${(d['mockQuestions'] as List).length} mocks'),
+        TeacherVideoPairCard(key:ValueKey('video-$id'),topicTitle:_sub.title,onSave:(video)=>_saveStudioVideo(id,video)),
+        TeacherQuestionPairCard(key:ValueKey('pyq-$id'),title:'2 • PYQ question bank',targetId:id,isPyq:true,existingCount:(d['pyqQuestions'] as List).length,onSave:(qs)=>_saveStudioTopic(id,'pyqQuestions',qs)),
+        TeacherQuestionPairCard(key:ValueKey('mock-$id'),title:'3 • Practice mock question bank',targetId:id,isPyq:false,existingCount:(d['mockQuestions'] as List).length,onSave:(qs)=>_saveStudioTopic(id,'mockQuestions',qs)),
+        const Text('For premium questions, use Premium → Bilingual test bank.'),
+      ])),
+    ]);
+  }
+
   Widget _topicPickerBar() => Container(
         color: const Color(0xFFFFF0F5),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -435,9 +477,9 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
 
   @override
   Widget build(BuildContext context) {
-    final d = _curSub(), p = _curPack();
+    final d = _curSub(), p = _curPack(), currentPackId = _packId;
     return DefaultTabController(
-      length: 8,
+      length: 9,
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: const Color(0xFF880E4F),
@@ -446,11 +488,11 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
           actions: [
             IconButton(tooltip: 'Load Live', icon: const Icon(Icons.cloud_download_rounded), onPressed: _busy ? null : _loadLive),
             IconButton(
-              tooltip: 'Copy draft JSON for review',
+              tooltip: 'Copy free-content draft for review',
               icon: const Icon(Icons.copy_rounded),
               onPressed: () {
-                Clipboard.setData(ClipboardData(text: _buildJson()));
-                _msg('Draft JSON copied. Review before publishing; do not upload private paid content.');
+                Clipboard.setData(ClipboardData(text: _buildJson(includePrivate: false)));
+                _msg('Free-content draft copied. Premium drafts are excluded.');
               },
             ),
             IconButton(tooltip:'Sign out',icon:const Icon(Icons.logout),onPressed:widget.onSignOut),
@@ -461,6 +503,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
             unselectedLabelColor: Colors.white70,
             indicatorColor: Colors.amberAccent,
             tabs: [
+              Tab(text: '🌸 Quick Upload'),
               Tab(text: '⚡ Bulk MCQ'),
               Tab(text: '🎬 Video & Notes'),
               Tab(text: '🎨 Design'),
@@ -477,6 +520,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
             Expanded(
               child: TabBarView(
                 children: [
+                  _studioTab(),
                   // TAB 1: 1-CLICK BULK HTML / PDF MCQ UPLOADER!
                   Column(
                     children: [
@@ -650,6 +694,11 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                         onChanged: (v) => setState(() => _packId = v!),
                       ),
                       const SizedBox(height: 8),
+                      TeacherQuestionPairCard(key: ValueKey('premium-$currentPackId'),
+                        title: 'Bilingual premium test bank (private draft)',targetId:currentPackId,isPyq:false,
+                        existingCount:(p['exclusiveMocks'] as List? ?? []).length,
+                        onSave:(qs)=>_saveStudioPremium(currentPackId,qs)),
+                      const Text('Premium drafts are not included in the public export. Secure delivery must be configured before students receive them.'),
                       OutlinedButton.icon(onPressed: _pickHtmlForPaid, icon: const Icon(Icons.upload_file), label: const Text('Pick .HTML Study Guide File')),
                       const SizedBox(height: 8),
                       TextField(controller: _pT, decoration: const InputDecoration(labelText: 'Study Guide Title', isDense: true, border: OutlineInputBorder())),

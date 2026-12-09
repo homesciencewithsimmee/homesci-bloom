@@ -1,0 +1,146 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
+import 'bilingual_upload_parser.dart';
+
+class _PickedHtml{
+  final String name,text;
+  const _PickedHtml(this.name,this.text);
+}
+Future<_PickedHtml?> _pickHtml() async{
+  final file=await FilePicker.pickFile(type:FileType.custom,allowedExtensions:['html','htm']);
+  if(file==null)return null;
+  final bytes=await file.readAsBytes();
+  if(bytes.length>1024*1024)throw const FormatException('File is larger than 1 MB. Split the content.');
+  return _PickedHtml(file.name,utf8.decode(bytes));
+}
+String _error(Object e)=>e is FormatException?e.message.toString():'Could not read or save this file. Please retry.';
+Widget _fileButton(String label,_PickedHtml? file,VoidCallback onTap,bool busy)=>Padding(padding:const EdgeInsets.only(top:8),child:OutlinedButton.icon(
+  onPressed:busy?null:onTap,icon:Icon(file==null?Icons.upload_file:Icons.check_circle_outline),
+  label:Text(file==null?label:'$label • ${file.name}',maxLines:2,overflow:TextOverflow.ellipsis)));
+
+/// One video and its two notes files form one lecture.
+class TeacherVideoPairCard extends StatefulWidget{
+  final String topicTitle;
+  final Future<void> Function(Map<String,dynamic>) onSave;
+  const TeacherVideoPairCard({super.key,required this.topicTitle,required this.onSave});
+  @override State<TeacherVideoPairCard> createState()=>_TeacherVideoPairCardState();
+}
+class _TeacherVideoPairCardState extends State<TeacherVideoPairCard>{
+  final _url=TextEditingController(),_title=TextEditingController();
+  _PickedHtml? _en,_hi;
+  bool _busy=false;
+  String _message='';
+  @override void dispose(){_url.dispose();_title.dispose();super.dispose();}
+  Future<void> _pick(bool hi)async{
+    if(_busy)return;
+    setState(()=>_busy=true);
+    try{
+      final picked=await _pickHtml();
+      if(picked==null||!mounted)return;
+      final notes=sanitizeUploadedNotes(picked.text);
+      setState((){if(hi){_hi=_PickedHtml(picked.name,notes);}else{_en=_PickedHtml(picked.name,notes);} _message='';});
+    }catch(e){if(mounted)setState(()=>_message=_error(e));}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
+  Future<void> _review()async{
+    final id=youtubeUploadId(_url.text);
+    if(id==null||_en==null||_hi==null){setState(()=>_message='Enter a valid YouTube link and both notes files.');return;}
+    final title=_title.text.trim().isEmpty?widget.topicTitle:_title.text.trim();
+    final en=_en!,hi=_hi!;
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text('Review $title'),
+      content:SizedBox(width:540,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('YouTube ID: $id'),
+        const Text('English notes',style:TextStyle(fontWeight:FontWeight.bold)),HtmlWidget(en.text),
+        const Divider(),const Text('Hindi notes',style:TextStyle(fontWeight:FontWeight.bold)),HtmlWidget(hi.text),
+      ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save lecture draft'))]));
+    if(!mounted||confirm!=true)return;
+    setState(()=>_busy=true);
+    try{
+      await widget.onSave({'title':title,'youtubeVideoId':id,'duration':'','notesHtml':en.text,'notesHtmlHi':hi.text});
+      if(mounted)setState((){_message='Lecture and both notes saved to draft.';_en=null;_hi=null;_url.clear();_title.clear();});
+    }catch(e){if(mounted)setState(()=>_message=_error(e));}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
+  @override Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('1 • YouTube lecture + bilingual notes',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+    const Text('One link, two notes files. Notes follow the selected lecture. Text, headings, lists and tables are retained; external images, embeds and active content are removed.'),
+    const SizedBox(height:8),
+    TextField(controller:_url,enabled:!_busy,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'YouTube video link',border:OutlineInputBorder())),
+    const SizedBox(height:8),
+    TextField(controller:_title,enabled:!_busy,decoration:InputDecoration(labelText:'Optional lecture title',hintText:widget.topicTitle,border:const OutlineInputBorder())),
+    _fileButton('English notes HTML',_en,()=>_pick(false),_busy),
+    _fileButton('Hindi notes HTML',_hi,()=>_pick(true),_busy),
+    if(_message.isNotEmpty)Text(_message),
+    FilledButton.icon(onPressed:_busy?null:_review,icon:const Icon(Icons.preview),label:const Text('Review & save lecture')),
+  ])));
+}
+class TeacherQuestionPairCard extends StatefulWidget{
+  final String title,targetId;
+  final bool isPyq;
+  final int existingCount;
+  final Future<void> Function(List<Map<String,dynamic>>) onSave;
+  const TeacherQuestionPairCard({super.key,required this.title,required this.targetId,required this.isPyq,required this.existingCount,required this.onSave});
+  @override State<TeacherQuestionPairCard> createState()=>_TeacherQuestionPairCardState();
+}
+class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard>{
+  _PickedHtml? _en,_hi;
+  bool _busy=false;
+  String _message='';
+  Future<void> _pick(bool hi)async{
+    if(_busy)return;
+    setState(()=>_busy=true);
+    try{
+      final picked=await _pickHtml();
+      if(picked!=null&&mounted)setState((){if(hi){_hi=picked;}else{_en=picked;} _message='';});
+    }catch(e){if(mounted)setState(()=>_message=_error(e));}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
+  Future<void> _review()async{
+    if(_en==null||_hi==null){setState(()=>_message='Select both language files.');return;}
+    try{
+      final questions=parseBilingualHtml(_en!.text,_hi!.text,targetId:widget.targetId,isPyq:widget.isPyq);
+      final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text('Review ${questions.length} MCQs'),
+        content:SizedBox(width:540,height:400,child:Column(children:[
+          Text('Replaces ${widget.existingCount} existing draft questions in this destination. Check translations, option order and correct answers.'),
+          const SizedBox(height:10),
+          Expanded(child:ListView.builder(itemCount:questions.length,itemBuilder:(_,i){
+            final q=questions[i],en=q['options'] as List,hi=q['optionsHi'] as List;
+            return Card(child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('${i+1}. ${q['question']}',style:const TextStyle(fontWeight:FontWeight.bold)),
+              Text(q['questionHi'] as String),
+              for(var j=0;j<4;j++)Text('${String.fromCharCode(65+j)}) ${en[j]} / ${hi[j]}',
+                style:TextStyle(color:j==q['correctIndex']?Colors.green.shade800:null,fontWeight:j==q['correctIndex']?FontWeight.bold:null)),
+              if((q['explanation'] as String).isNotEmpty)Text(q['explanation'] as String),
+              if((q['explanationHi'] as String).isNotEmpty)Text(q['explanationHi'] as String),
+            ])));
+          })),
+        ])),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Replace draft bank'))]));
+      if(!mounted||confirm!=true)return;
+      setState(()=>_busy=true);
+      await widget.onSave(questions);
+      if(mounted)setState((){_message='${questions.length} bilingual MCQs saved to draft.';_en=null;_hi=null;});
+    }catch(e){if(mounted)setState(()=>_message=_error(e));}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
+  @override Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(widget.title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+    Text('${widget.existingCount} questions in this draft bank. Use matching question numbers and answer keys in both HTML files.'),
+    if(widget.isPyq)const Text('Only upload verified past-paper material and exam labels.'),
+    _fileButton('English MCQ HTML',_en,()=>_pick(false),_busy),
+    _fileButton('Hindi MCQ HTML',_hi,()=>_pick(true),_busy),
+    Wrap(spacing:8,children:[
+      TextButton.icon(onPressed:()async{await Clipboard.setData(const ClipboardData(text:bilingualHtmlTemplate));if(mounted)setState(()=>_message='HTML template copied. Use it in both languages.');},icon:const Icon(Icons.copy),label:const Text('Copy HTML template')),
+      FilledButton.icon(onPressed:_busy?null:_review,icon:const Icon(Icons.fact_check),label:const Text('Validate & preview')),
+    ]),
+    if(_message.isNotEmpty)Text(_message),
+  ])));
+}
