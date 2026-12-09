@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'pilot_backend.dart';
 import 'syllabus_data.dart';
+import 'study_content_sync.dart';
 
 Map<String, dynamic> _decodeJsonInBackground(String body) {
   return jsonDecode(body) as Map<String, dynamic>;
@@ -451,7 +452,7 @@ class StudyAppController extends ChangeNotifier {
           title: uploaded.title.trim().isEmpty ? base.title : uploaded.title,
           titleHi: uploaded.titleHi ?? base.titleHi,
           description: uploaded.description.trim().isEmpty ? base.description : uploaded.description,
-          videos: uploaded.videos, notesContent: uploaded.notesContent,
+          videos: uploaded.videos.where((v)=>isRealLectureId(v.youtubeVideoId)).toList(), notesContent: uploaded.notesContent,
           notesContentHi: uploaded.notesContentHi,
           mockQuestions: mocks.isEmpty && !stagingIds.contains(base.id) ? base.mockQuestions : mocks,
           pyqQuestions: uniquePracticeQuestions(uploaded.pyqQuestions));
@@ -460,64 +461,74 @@ class StudyAppController extends ChangeNotifier {
   }
 
   int _syncGeneration=0;
-  Future<String> syncFromCloud([String? customUrl]) async {
-    final sync=++_syncGeneration;
+  Future<String>? _syncInFlight;
+  String? _syncAccount;
+  int? _syncOwnerGeneration;
+  String? _syncUrl;
+
+  Future<String> syncFromCloud([String? customUrl]) {
     final account=PilotBackend.email;
-    final url = (customUrl != null && customUrl.isNotEmpty) ? customUrl : remoteContentUrl;
-    if (url.isEmpty) return 'Content is up to date';
-    try {
+    final ownerGeneration=_generation;
+    if(_syncInFlight!=null&&_syncAccount==account&&_syncOwnerGeneration==ownerGeneration&&_syncUrl==customUrl)return _syncInFlight!;
+    final sync=++_syncGeneration;
+    _syncAccount=account;_syncOwnerGeneration=ownerGeneration;_syncUrl=customUrl;
+    final future=_refreshStudyContent(sync,account,ownerGeneration,customUrl);
+    _syncInFlight=future;
+    future.whenComplete((){if(sync==_syncGeneration)_syncInFlight=null;});
+    return future;
+  }
+
+  Future<String> _refreshStudyContent(int sync,String? account,int ownerGeneration,String? customUrl) async {
+    bool current()=>sync==_syncGeneration&&PilotBackend.email==account&&_generation==ownerGeneration;
+    final url=(customUrl!=null&&customUrl.isNotEmpty)?customUrl:remoteContentUrl;
+    try{
       final prefs=await SharedPreferences.getInstance();
-      final cached=prefs.getString('bloom_cached_cloud_json');
-      final old=cached==null?<String,dynamic>{}:await compute(_decodeJsonInBackground,cached);
-      final prior=<String,Map<String,dynamic>>{};
-      for(final item in (old['subTopics'] as List? ?? [])){
-        if(item is Map&&item['_stagingRevision'] is String)prior[item['id'].toString()]=Map<String,dynamic>.from(item);
-      }
-      Map<String,dynamic> decoded;
-      try{
-        final uri=Uri.parse(url);
-        final fresh=uri.replace(queryParameters:{...uri.queryParameters,'v':DateTime.now().millisecondsSinceEpoch.toString()});
-        final res=await http.get(fresh,headers:const {'Cache-Control':'no-cache'}).timeout(const Duration(seconds:12));
-        if(res.statusCode!=200)throw StateError('Content unavailable');
-        decoded=await compute(_decodeJsonInBackground,res.body);
-        if(decoded['subTopics'] is! List)throw const FormatException('Invalid content');
-      }catch(_){
-        if(old['subTopics'] is! List)return 'Offline mode active.';
-        decoded=old;
-      }
-      var overlay=prior;
-      var stagingFailed=false;
-      if(account!=null&&PilotBackend.email==account&&customUrl==null){
+      Future<Map<String,dynamic>> readCache(String key)async{
         try{
-          final manifest=await PilotBackend.post({'action':'content_manifest_v1'});
-          if(manifest['ok']!=true||manifest['topics'] is! List)throw StateError('Content service unavailable');
-          final next=<String,Map<String,dynamic>>{};
-          for(final entry in manifest['topics'] as List){
-            if(sync!=_syncGeneration||PilotBackend.email!=account)return 'Content refresh interrupted.';
-            final id=entry['id'] as String,revision=entry['revision'] as String;
-            if(prior[id]?['_stagingRevision']==revision){next[id]=prior[id]!;continue;}
-            final result=await PilotBackend.post({'action':'content_get_v1','topicId':id});
-            if(result['ok']!=true||result['revision']!=revision||result['topic'] is! Map)throw StateError('Content changed during refresh');
-            next[id]={...Map<String,dynamic>.from(result['topic'] as Map),'_stagingRevision':revision};
-          }
-          overlay=next;
-        }catch(_){stagingFailed=true;}
+          final raw=prefs.getString(key);
+          if(raw!=null)return await compute(_decodeJsonInBackground,raw);
+        }catch(_){}
+        return <String,dynamic>{};
       }
-      if(sync!=_syncGeneration||PilotBackend.email!=account)return 'Content refresh interrupted.';
-      final topics=<String,dynamic>{};
-      for(final item in decoded['subTopics'] as List){
-        if(item is Map&&item['_stagingRevision']==null)topics[item['id'].toString()]=item;
+      final old=await readCache('bloom_cached_cloud_json');
+      final savedPublic=await readCache('bloom_public_content_v2');
+      final priorPublic=studyTopics(savedPublic['subTopics'] is List?savedPublic:old,staging:false);
+      final priorOverlay=studyTopics(old,staging:true);
+      if(!current())return 'Content refresh interrupted.';
+      var publicFailed=false;
+      Future<Map<String,Map<String,dynamic>>> refreshPublic()async{
+        try{
+          final uri=Uri.parse(url);
+          final fresh=uri.replace(queryParameters:{...uri.queryParameters,'v':DateTime.now().millisecondsSinceEpoch.toString()});
+          final res=await http.get(fresh,headers:const {'Cache-Control':'no-cache'}).timeout(const Duration(seconds:12));
+          if(res.statusCode!=200)throw StateError('Content unavailable');
+          final decoded=await compute(_decodeJsonInBackground,res.body);
+          if(decoded['subTopics'] is! List)throw const FormatException('Invalid content');
+          return studyTopics(decoded,staging:false);
+        }catch(_){publicFailed=true;return priorPublic;}
       }
-      topics.addAll(overlay);
-      final combined={'subTopics':topics.values.toList()};
+      // Start the authenticated teacher feed independently of public GitHub.
+      final overlayFuture=account!=null&&customUrl==null
+          ? fetchStudyOverlay(post:PilotBackend.post,previous:priorOverlay,current:current)
+          : Future.value(StudyOverlayResult(priorOverlay,true));
+      final publicFuture=refreshPublic();
+      final overlay=await overlayFuture;
+      if(!current())return 'Content refresh interrupted.';
+      final publicTopics=await publicFuture;
+      if(!current())return 'Content refresh interrupted.';
+      final combined=combineStudyTopics(publicTopics,overlay.topics);
       final merged=_mergePublicContent(combined);
+      if(!publicFailed){
+        await prefs.setString('bloom_public_content_v2',jsonEncode(combineStudyTopics(publicTopics,{})));
+      }
+      if(!current())return 'Content refresh interrupted.';
       if(!await prefs.setString('bloom_cached_cloud_json',jsonEncode(combined)))return 'Could not save study content.';
-      if(sync!=_syncGeneration||PilotBackend.email!=account)return 'Content refresh interrupted.';
+      if(!current())return 'Content refresh interrupted.';
       _units=merged;notifyListeners();
-      return stagingFailed?'Saved study content available. Test content refresh unavailable.':'Practice content updated successfully.';
-    } catch (_) {
-      return 'Offline mode active.';
-    }
+      if(!overlay.complete)return 'Saved study content available. New study content could not be fully refreshed.';
+      if(publicFailed&&overlay.topics.isEmpty)return 'Saved study content available.';
+      return 'Study content updated successfully.';
+    }catch(_){return 'Saved study content available. Refresh unavailable.';}
   }
 
   (SyllabusUnit, SubTopic)? findSubTopicById(String id) {

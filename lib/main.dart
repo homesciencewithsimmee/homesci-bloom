@@ -32,8 +32,11 @@ Future<void> main() async {
   final billingController = PremiumBillingController();
   sessionController.onAccountChanged = (email) async {
     await appController.loadForAccount(email);
+    // Start content refresh as soon as the stored account is verified. Let it
+    // continue if the floral startup screen reaches its short waiting budget.
+    final refresh=email==null?null:appController.syncFromCloud();
     await billingController.init();
-    if(email!=null) appController.syncFromCloud();
+    if(refresh!=null)await refresh.timeout(const Duration(seconds:10),onTimeout:()=> 'Refreshing study content');
   };
 
   await configController.load();
@@ -43,7 +46,7 @@ Future<void> main() async {
 
   // Auto-sync latest Design, Tabs, Videos, Notes, PYQs & Mocks on every launch!
   configController.syncFromCloud();
-  appController.syncFromCloud();
+  // Authenticated study sync begins in onAccountChanged, not before restore.
   MotivationNotificationService.scheduleDailyQuotes(
     isHindi: sessionController.isHindi,
   );

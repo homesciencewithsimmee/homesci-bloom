@@ -13,6 +13,7 @@ import 'models_and_data.dart';
 import 'question_media_widget.dart';
 import 'rich_notes_document.dart';
 import 'rich_notes_view.dart';
+import 'study_content_sync.dart';
 
 class LecturePlayerScreen extends StatefulWidget {
   final SyllabusUnit unit;
@@ -37,18 +38,11 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   bool _lectureMockActive = false;
 
   bool _hasUploadedVideo(int index) {
-    if (widget.subTopic.videos.isEmpty ||
+    if (widget.subTopic.videos.isEmpty || index < 0 ||
         index >= widget.subTopic.videos.length) {
       return false;
     }
-    final id = widget.subTopic.videos[index].youtubeVideoId.trim();
-    if (id.isEmpty) return false;
-    // Sample placeholder IDs on other topics show "Upcoming" until you upload your real YouTube video!
-    if (widget.subTopic.id != 'u1_s1' &&
-        (id == 'kKKM8Y-u7ds' || id == 'i7idZfS8t8w')) {
-      return false;
-    }
-    return true;
+    return isRealLectureId(widget.subTopic.videos[index].youtubeVideoId);
   }
 
   @override

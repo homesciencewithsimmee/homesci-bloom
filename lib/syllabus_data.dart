@@ -57,19 +57,7 @@ SubTopic _sub({
     title: title,
     titleHi: titleHi,
     description: desc,
-    videos: videos ??
-        [
-          VideoItem(
-            title: 'Part 1: $title',
-            youtubeVideoId: 'kKKM8Y-u7ds', // Replace with your YouTube Video ID
-            duration: '20:10',
-          ),
-          VideoItem(
-            title: 'Part 2: Revision & Exam Questions',
-            youtubeVideoId: 'i7idZfS8t8w', // Replace with your YouTube Video ID
-            duration: '14:25',
-          ),
-        ],
+    videos: videos ?? const <VideoItem>[],
     notesContent: notesEn ?? _enNotes(code, title, desc),
     notesContentHi: notesHi ?? _hiNotes(code, titleHi, desc),
     mockQuestions: [...?mocks, ..._starterFor(id)],
