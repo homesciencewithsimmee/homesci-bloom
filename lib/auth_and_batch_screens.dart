@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'account_storage.dart';
+import 'oauth_config.dart';
 import 'animations.dart';
 import 'app_strings_and_notifications.dart';
 
@@ -138,8 +139,8 @@ class UserSessionController extends ChangeNotifier {
   }
 
   Future<void> initializeGoogle() async {
-    if (!googleServerClientId.endsWith('.apps.googleusercontent.com')) {
-      throw StateError('Google OAuth client is not configured.');
+    if (!hasGoogleOAuthClientId(googleServerClientId)) {
+      throw const GoogleOAuthNotConfigured();
     }
     try {
       await (_googleInit ??= GoogleSignIn.instance.initialize(
@@ -569,10 +570,10 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
     setState(() => _connecting = true);
     try {
       await SessionScope.of(context).signIn();
+    } on GoogleOAuthNotConfigured {
+      if (mounted) _showLoginError(configurationMissing: true);
     } on GoogleSignInException catch (e) {
-      if (mounted && e.code != GoogleSignInExceptionCode.canceled) {
-        _showLoginError();
-      }
+      if (mounted) _showLoginError(cancelled: e.code == GoogleSignInExceptionCode.canceled);
     } catch (_) {
       if (mounted) _showLoginError();
     } finally {
@@ -580,12 +581,13 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
     }
   }
 
-  void _showLoginError() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text(
-        'Google sign-in could not be completed. Please retry or contact support. No unverified sign-in is allowed.',
-      )),
-    );
+  void _showLoginError({bool configurationMissing = false, bool cancelled = false}) {
+    final message = configurationMissing
+      ? 'Google sign-in is not configured for this build. Contact the app developer. / इस बिल्ड में Google लॉगिन कॉन्फ़िगर नहीं है।'
+      : cancelled
+        ? 'Sign-in cancelled or unavailable. If this keeps happening, contact support. / लॉगिन रद्द हुआ या उपलब्ध नहीं है।'
+        : 'Google sign-in could not be completed. Retry or contact support. / Google लॉगिन पूरा नहीं हुआ।';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override

@@ -42,6 +42,17 @@ jobs:
           channel: 'stable'
           flutter-version: '3.50.2'
 
+      - name: Production release readiness gate
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          RELEASE_READY: ${{ vars.TEACHER_PRODUCTION_RELEASE_READY }}
+        run: |
+          set -euo pipefail
+          if [ "$RELEASE_READY" != "true" ]; then
+            echo "::error::Production release is disabled until backend, signing and Android runtime verification are complete."
+            exit 1
+          fi
+
       - name: Restore existing release signing key (main only)
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
@@ -95,6 +106,13 @@ jobs:
           flutter build apk --release --no-pub --build-name=3.0.${{ github.run_number }} --build-number=${{ github.run_number }} -t lib/teacher_admin_app.dart
           git diff --exit-code -- pubspec.lock pubspec.yaml
           cp build/app/outputs/flutter-apk/app-release.apk Simmee-Teacher-Admin.apk
+
+      - name: Report validation APK public certificate fingerprints
+        if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          "$signer" verify --print-certs Simmee-Teacher-Admin.apk | grep -E 'certificate SHA-(1|256) digest:'
 
       - name: Upload validation APK
         if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
