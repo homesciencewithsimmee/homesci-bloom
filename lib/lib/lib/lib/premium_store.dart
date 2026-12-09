@@ -164,6 +164,7 @@ class PremiumBillingController extends ChangeNotifier {
   List<SpecialTestPack> _packs = List.of(defaultSpecialPacks);
   final Set<String> _unlockedProductIds = {};
   String? _unlockOwner;
+  int _accessGeneration = 0;
 
   List<SpecialTestPack> get packs => _packs;
 
@@ -174,12 +175,9 @@ class PremiumBillingController extends ChangeNotifier {
   }
 
   Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    final email = PilotBackend.email;
-    _unlockOwner = email;
-    _unlockedProductIds
-      ..clear()
-      ..addAll(email == null ? <String>[] : prefs.getStringList('premium_v3:${Uri.encodeComponent(email)}') ?? <String>[]);
+    ++_accessGeneration;
+    _unlockOwner = null;
+    _unlockedProductIds.clear();
     notifyListeners();
     syncPacksFromCloud();
   }
@@ -230,19 +228,26 @@ class PremiumBillingController extends ChangeNotifier {
 
   Future<bool> refreshEntitlements({required String email, required String name, required String batch}) async {
     if (PilotBackend.email != email) return false;
+    final generation = ++_accessGeneration;
+    bool current() => generation == _accessGeneration && PilotBackend.email == email;
     try {
       final r = await PilotBackend.post({'action':'register_student','email':email,'name':name,'batch':batch});
-      if (r['ok'] != true || PilotBackend.email != email) return false;
+      if (r['ok'] != true) throw StateError('Access refresh rejected');
       final packs = List<String>.from(r['unlockedPacks'] as List);
-      final prefs = await SharedPreferences.getInstance();
-      if (PilotBackend.email != email) return false;
-      await prefs.setStringList('premium_v3:${Uri.encodeComponent(email)}',packs);
-      if (PilotBackend.email != email) return false;
+      if (!current()) return false;
       _unlockOwner = email;
       _unlockedProductIds..clear()..addAll(packs);
       notifyListeners();
       return true;
-    } catch (_) { return false; }
+    } catch (_) {
+      // Staging requires a fresh server response; never restore revoked access from a local cache.
+      if (current()) {
+        _unlockOwner = null;
+        _unlockedProductIds.clear();
+        notifyListeners();
+      }
+      return false;
+    }
   }
 
 }
@@ -283,6 +288,7 @@ class _SpecialTestSeriesStoreScreenState
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: 3, vsync: this);
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _refreshAccess(showMessage:false); });
   }
 
   @override
@@ -299,12 +305,12 @@ class _SpecialTestSeriesStoreScreenState
     }
   }
 
-  Future<void> _refreshAccess() async {
+  Future<void> _refreshAccess({bool showMessage = true}) async {
     final ses = SessionScope.of(context);
     final email = ses.userGmail;
     if (email == null) return;
     final ok = await BillingScope.of(context).refreshEntitlements(email:email,name:ses.displayName,batch:ses.selectedBatchTitle??'');
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Access refreshed from the server.':'Could not refresh access. Please retry.')));
+    if (mounted && showMessage) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Access refreshed from the server.':'Access could not be verified. Please retry.')));
   }
 
   @override
@@ -373,7 +379,7 @@ class _SpecialTestSeriesStoreScreenState
                   ),
                   const SizedBox(height: 14),
                   const Text('STAGING TEST • No real payments', style: TextStyle(fontWeight:FontWeight.bold)),
-                  OutlinedButton.icon(onPressed: _refreshAccess, icon: const Icon(Icons.refresh), label: const Text('Refresh approved access')),
+                  OutlinedButton.icon(onPressed: _refreshAccess, icon: const Icon(Icons.refresh), label: const Text('Refresh test access')),
                   ...billing.packs.asMap().entries.map((entry) {
                     final pack = entry.value;
                     final unlocked = billing.isPackUnlocked(pack.productId);

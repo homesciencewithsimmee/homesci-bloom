@@ -82,34 +82,29 @@ class _StagingOrdersTabState extends State<StagingOrdersTab> {
     }catch(_){if(mounted)setState(()=>_error='Could not load orders. Refresh or sign in again.');}
     finally{if(mounted)setState(()=>_busy=false);}
   }
-  Future<void> _review(Map<String,dynamic> order,bool approve) async {
+  Future<void> _reject(Map<String,dynamic> order) async {
     final id=(order['orderId']??'').toString();
     if(_busy||id.isEmpty)return;
     final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:Text(approve?'Approve TEST order?':'Reject TEST order?'),
-      content:const Text('This changes staging access only. It does not verify a bank payment.'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm'))],
+      title:const Text('Reject test order?'),
+      content:const Text('This marks the order rejected. It does not grant or revoke access, or verify a payment.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Reject'))],
     ));
     if(!mounted||yes!=true||_busy)return;
     setState((){_busy=true;_error=null;});
     try {
-      final result=await PilotBackend.post({'action':approve?'approve_order':'reject_order','orderId':id});
-      if(result['ok']!=true) {
-        if (mounted && result['error']=='BANK_VERIFICATION_REQUIRED') {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Bank verification required. Synthetic orders cannot be approved by this backend.')));
-          return;
-        }
-        throw StateError('Review failed');
-      }
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Test review saved.')));
+      final result=await PilotBackend.post({'action':'reject_order','orderId':id});
+      if(result['ok']!=true)throw StateError('Review failed');
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Test order rejected.')));
     }catch(_){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Review not confirmed. Refresh before retrying.')));
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Rejection not confirmed. Refresh before retrying.')));
     }finally{if(mounted)setState(()=>_busy=false);}
     if(mounted)await _load();
   }
   @override
   Widget build(BuildContext context)=>ListView(padding:const EdgeInsets.all(12),children:[
     Row(children:[const Expanded(child:Text('Staging orders • NO REAL PAYMENTS',style:TextStyle(fontWeight:FontWeight.bold))),IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh))]),
+    if(widget.teacher)const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Synthetic orders are not bank payments. For access testing, use Students → Test access. Never mark a synthetic reference as paid.')),
     if(_busy)const LinearProgressIndicator(),
     if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
     if(!_busy&&_error==null&&_orders.isEmpty)const Text('No test orders yet.'),
@@ -119,7 +114,7 @@ class _StagingOrdersTabState extends State<StagingOrdersTab> {
       if(widget.teacher)Text('Student: ${order['email']??order['studentEmail']??''}'),
       Text('Simulated amount: INR ${order['amount']??order['amountInr']??''}'),
       Text('Reference: ${order['utr']??order['utrNumber']??''}'),
-      if(widget.teacher&&order['status']=='submitted')Wrap(spacing:8,children:[FilledButton(onPressed:_busy?null:()=>_review(order,true),child:const Text('Approve test')),OutlinedButton(onPressed:_busy?null:()=>_review(order,false),child:const Text('Reject test'))]),
+      if(widget.teacher&&order['status']=='submitted')OutlinedButton(onPressed:_busy?null:()=>_reject(order),child:const Text('Reject test')),
     ]))),
     if(_next!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:const Text('Load more')),
   ]);

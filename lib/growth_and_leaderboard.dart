@@ -88,10 +88,11 @@ class GrowthApi {
     required String pin,
     required String studentEmail,
     required String productId,
+    bool revoke = false,
   }) async {
     try {
       final data = await _post(url, {
-        'action': 'unlock_student',
+        'action': revoke ? 'revoke_student' : 'unlock_student',
         'pin': pin,
         'studentEmail': studentEmail,
         'productId': productId,
@@ -259,7 +260,7 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
   }
 
   Future<void> _refresh() async {
-    if (widget.apiUrl.trim().isEmpty) return;
+    if (!mounted || _loading || widget.apiUrl.trim().isEmpty) return;
     setState(() => _loading = true);
     final res = await GrowthApi.fetchTeacherStudents(widget.apiUrl, _pin);
     if (mounted) {
@@ -272,36 +273,46 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
             (res['students'] as List? ?? [])
                 .map((e) => Map<String, dynamic>.from(e)),
           );
+        } else {
+          _students = []; _total = 0; _today = 0;
         }
       });
     }
   }
 
-  Future<void> _unlockNow() async {
+  Future<void> _changeAccess({required bool revoke}) async {
+    if (_loading) return;
     final em = _emailCtrl.text.trim().toLowerCase();
-    if (em.isEmpty) return;
+    final pack = _packId;
+    if (em.isEmpty || !_students.any((s) => (s['email'] ?? '').toString().trim().toLowerCase() == em)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Choose an existing registered test student from the list.')));
+      return;
+    }
+    final confirmed = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(revoke ? 'Revoke test access?' : 'Grant complimentary test access?'),
+      content:Text('Student: $em\nPack: $pack\n\nThis changes access in the staging database only. It does not change order status or verify a payment. Use only your own test accounts. A combo grant can still unlock individual packs.'),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(revoke?'Revoke access':'Grant access')),
+      ],
+    ));
+    if (!mounted || confirmed != true || _loading) return;
     setState(() => _loading = true);
     final ok = await GrowthApi.unlockStudentPack(
-      url: widget.apiUrl,
-      pin: _pin,
-      studentEmail: em,
-      productId: _packId,
+      url:widget.apiUrl,pin:_pin,studentEmail:em,productId:pack,revoke:revoke,
     );
     if (!mounted) return;
     setState(() => _loading = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok
-              ? '🎉 Unlocked pack for $em! Opens automatically in her app!'
-              : 'Failed to unlock. Check URL/Internet.',
-        ),
-      ),
-    );
-    if (ok) {
-      _emailCtrl.clear();
-      _refresh();
-    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok
+      ? 'Test access change saved. Student must refresh access.'
+      : 'Access change not confirmed. Refresh and check before retrying.')));
+    if (ok) await _refresh();
+  }
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    super.dispose();
   }
 
   @override
@@ -358,12 +369,15 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '🔓 1-Tap Unlock Paid Student (Zero Fee!)',
+                  'Test access — complimentary grants only',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: Color(0xFF880E4F)),
                 ),
                 const SizedBox(height: 8),
+                const Text('Use only registered test accounts. These grants are separate from payment approval.'),
+                const SizedBox(height: 8),
                 TextField(
                   controller: _emailCtrl,
+                  enabled: !_loading,
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(
                     labelText: 'Student Gmail Address',
@@ -381,18 +395,19 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
                     DropdownMenuItem(value: 'homesci_special_mock_series', child: Text('JRF Mock Series (₹299)')),
                     DropdownMenuItem(value: 'homesci_complete_jrf_combo', child: Text('Complete Combo (₹399 — Unlocks All)')),
                   ],
-                  onChanged: (v) => setState(() => _packId = v!),
+                  onChanged: _loading ? null : (v) { if (v != null) setState(() => _packId = v); },
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32)),
-                    onPressed: _loading ? null : _unlockNow,
+                    onPressed: _loading ? null : () => _changeAccess(revoke:false),
                     icon: const Icon(Icons.lock_open_rounded),
-                    label: const Text('Unlock Paid Pack Instantly ✨'),
+                    label: const Text('Grant test access'),
                   ),
                 ),
+                OutlinedButton.icon(onPressed:_loading?null:()=>_changeAccess(revoke:true),icon:const Icon(Icons.lock_outline),label:const Text('Revoke test access')),
               ],
             ),
           ),
@@ -421,9 +436,10 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
                     size: 18,
                   ),
                 ),
+                onTap: () => setState(() => _emailCtrl.text = (s['email'] ?? '').toString()),
                 title: Text(s['name'] ?? 'Scholar', style: const TextStyle(fontWeight: FontWeight.bold)),
                 subtitle: Text('${s['email']} • Active: ${s['lastActive']}'),
-                trailing: paid ? const Text('PAID ✓', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 11)) : null,
+                trailing: paid ? const Text('ACCESS ✓', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 11)) : null,
               ),
             );
           }),
