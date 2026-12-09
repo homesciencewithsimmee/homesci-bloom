@@ -12,6 +12,6 @@ void main(){
     final page=isolatedNotesPage(html,18);
     expect(page,contains("script-src 'none'"));
     expect(page,contains("default-src 'none'"));
-    expect(page,contains('font-size:18'));
+    expect(page,contains('zoom:1.2'));
   });
 }

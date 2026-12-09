@@ -53,7 +53,7 @@ String isolatedNotesPage(String source,double fontSize){
   return '''<!doctype html><html><head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html{font-size:${size}px}body{font-family:system-ui,sans-serif;line-height:1.55;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}*{box-sizing:border-box}</style>
+<style>html{font-size:15px;zoom:${size/15}}body{font-family:system-ui,sans-serif;line-height:1.55;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}*{box-sizing:border-box}</style>
 <style>$css</style><style>@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style>
 </head>$body</html>''';
 }

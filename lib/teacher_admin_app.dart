@@ -266,6 +266,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
       if (!mounted) return;
       if (r.statusCode == 200) {
         _mergeJson(r.body);
+        _contentRevisions.clear();
         await _saveLocal();
         if (!mounted) return;
         _syncNote();

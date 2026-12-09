@@ -142,6 +142,7 @@ jobs:
           dart test/practice_logic_check.dart
           node test/ranked_backend_check.js
           node test/persistent_session_check.js
+          node test/staging_content_check.js
           flutter test test/practice_layout_test.dart test/study_buddy_test.dart test/bilingual_upload_test.dart test/rich_notes_document_test.dart test/question_media_widget_test.dart test/teacher_language_preview_test.dart test/floral_feedback_test.dart test/bloom_loading_test.dart
           flutter build apk --release --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk

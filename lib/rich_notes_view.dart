@@ -21,7 +21,7 @@ class _RichNotesViewState extends State<RichNotesView>{
     final generation=++_generation;
     try{
       final page=isolatedNotesPage(widget.html,widget.fontSize);
-      final controller=WebViewController();
+      final controller=_controller??WebViewController();
       await controller.setJavaScriptMode(JavaScriptMode.disabled);
       await controller.setNavigationDelegate(NavigationDelegate(
         onNavigationRequest:(request)=>request.url=='about:blank'?NavigationDecision.navigate:NavigationDecision.prevent,
