@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'rich_notes_document.dart';
 
@@ -34,7 +36,15 @@ class _RichNotesViewState extends State<RichNotesView>{
   @override Widget build(BuildContext context){
     if(_failed)return Center(child:TextButton(onPressed:_load,child:const Text('Could not display notes. Retry')));
     final controller=_controller;
-    return controller==null?const Center(child:CircularProgressIndicator()):WebViewWidget(key:ObjectKey(controller),controller:controller);
+    return controller==null?const Center(child:CircularProgressIndicator()):WebViewWidget(
+      key:ObjectKey(controller),
+      controller:controller,
+      // The notes viewport owns its touch gestures, including vertical
+      // reading and horizontal table scrolling. Tab buttons stay outside.
+      gestureRecognizers:<Factory<OneSequenceGestureRecognizer>>{
+        Factory<EagerGestureRecognizer>(()=>EagerGestureRecognizer()),
+      },
+    );
   }
 }
 Future<void> openRichNotes(BuildContext context,String title,String content)async{

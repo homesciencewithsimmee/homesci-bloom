@@ -44,16 +44,41 @@ String buildRichNotes(String source){
   return '$richNotesMarker<html><head><style>$css</style></head><body$bodyAttributes>$body</body></html>';
 }
 
+// Uploaded scripts are intentionally disabled. Recognize simple CSS
+// reveal pairs such as .food-section and .food-section.visible, so text
+// cannot remain transparent merely because its observer never runs.
+// Restrict the fallback to classes whose base rule hides them and whose
+// explicit visible-state rule restores opacity. Do not change keyframes.
+String _revealFallback(String css){
+  final clean=css.replaceAll(RegExp(r'/\*[\s\S]*?\*/'),'');
+  final classes=<String>{};
+  final visible=RegExp(r'(?:^|[{}])\s*\.([a-zA-Z_][a-zA-Z0-9_-]*)\.(?:visible|is-visible|in-view|revealed)\s*\{([^{}]*)\}');
+  for(final match in visible.allMatches(clean)){
+    final name=match.group(1)!;
+    if(!RegExp(r'(?:^|;)\s*opacity\s*:\s*1(?:\.0+)?\s*(?:!important\s*)?(?:;|$)').hasMatch(match.group(2)!))continue;
+    final base=RegExp(r'(?:^|[{}])\s*\.'+RegExp.escape(name)+r'\s*\{([^{}]*)\}');
+    if(base.allMatches(clean).any((m)=>RegExp(r'(?:^|;)\s*opacity\s*:\s*0(?:\.0+)?\s*(?:!important\s*)?(?:;|$)').hasMatch(m.group(1)!)))classes.add(name);
+  }
+  return classes.map((name)=>'.$name{opacity:1!important;transform:none!important;visibility:visible!important}').join('\n');
+}
+
 String isolatedNotesPage(String source,double fontSize){
   final safe=buildRichNotes(source);
   final doc=html.parse(safe);
   final css=doc.querySelectorAll('style').map((e)=>e.text.replaceAll('<',r'\3c ')).join('\n');
   final body=doc.body?.outerHtml??'<body></body>';
   final size=fontSize.clamp(12.0,24.0);
+  final revealFallback=_revealFallback(css);
   return '''<!doctype html><html><head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>html{font-size:15px;zoom:${size/15}}body{font-family:system-ui,sans-serif;line-height:1.55;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}*{box-sizing:border-box}</style>
-<style>$css</style><style>@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style>
+<style>$css</style><style>
+/* The bounded native WebView is the scrolling viewport in either mode. */
+html{height:auto!important;min-height:0;max-width:100%;overflow-y:auto!important}
+body{height:auto!important;min-height:0;max-width:100%;overflow-y:visible!important}
+$revealFallback
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
 </head>$body</html>''';
 }

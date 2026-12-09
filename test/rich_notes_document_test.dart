@@ -14,4 +14,21 @@ void main(){
     expect(page,contains("default-src 'none'"));
     expect(page,contains('zoom:1.2'));
   });
+  test('scroll reveal sections remain readable without JavaScript',(){
+    final source='<style>/* notes */ .food-section {opacity: 0; transform:translateY(24px)} .food-section.visible {opacity:1;transform:none} .other{opacity:0} @keyframes bob{0%{opacity:0}100%{opacity:1}}</style><section class="food-section">Chapter one</section><section class="food-section">Chapter two</section><script>new IntersectionObserver(()=>{});</script>';
+    final stored=buildRichNotes(source);
+    final page=isolatedNotesPage(stored,15);
+    expect(page,contains('.food-section{opacity:1!important;transform:none!important;visibility:visible!important}'));
+    expect(page,isNot(contains('.other{opacity:1!important')));
+    expect(page,contains('@keyframes bob'));
+    expect(page,contains('Chapter two'));
+    expect(page,isNot(contains('IntersectionObserver')));
+    expect(page,contains("script-src 'none'"));
+    expect(page,contains('overflow-y:auto!important'));
+  });
+  test('native script-free details survive import and render',(){
+    final stored=buildRichNotes('<details><summary>Tap to learn</summary><p>Full explanation</p></details>');
+    final page=isolatedNotesPage(stored,15);
+    expect(page,contains('<details><summary>Tap to learn</summary><p>Full explanation</p></details>'));
+  });
 }
