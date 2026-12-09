@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'content_validation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:http/http.dart' as http;
@@ -421,13 +423,20 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
       setState(() => _busy = true);
       final bytes = await file.readAsBytes();
       if (!mounted || _sub.id != topic || _bulkTarget != target || _bulkYear.text != year) return;
-      final extracted = McqBulkParser.extractTextFromBytes(bytes, file.name);
+      if (bytes.length > 20 * 1024 * 1024) {
+        _msg('File exceeds 20 MB. Split it into smaller files.');
+        return;
+      }
+      final extracted = await compute(extractMcqFile, (bytes, file.name));
+      if (!mounted || !_authorized || _sub.id != topic || _bulkTarget != target || _bulkYear.text != year) return;
+      if (extracted.trim().isEmpty) { _msg('No extractable text. A scanned PDF requires OCR first.'); return; }
       _bulkCtrl.text = extracted;
       _runBulkParse(extracted);
-    } catch (e) {
-      _msg('Could not read file: $e');
+    } catch (_) {
+      _msg('Could not extract file text. Check file format.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (mounted) setState(() => _busy = false);
   }
 
   void _runBulkParse(String text) {
@@ -459,13 +468,19 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
       return;
     }
     final key = _bulkTarget == 'mock' ? 'mockQuestions' : 'pyqQuestions';
-    (_curSub()[key] as List).addAll(_previewParsed);
-    final count = _previewParsed.length;
+    final rows = _curSub()[key] as List;
+    final unique = uniqueQuestions(_previewParsed, rows.map((r) => Map<String, dynamic>.from(r)));
+    final skipped = _previewParsed.length - unique.length;
+    for (final q in unique) {
+      q['id'] = newQuestionId('${_sub.id}_$_bulkTarget');
+    }
+    rows.addAll(unique);
+    final count = unique.length;
     _previewParsed = [];
     _bulkCtrl.clear();
     _saveLocal();
     setState(() {});
-    _msg('🎉 Imported $count MCQs into ${_sub.code} ${_bulkTarget.toUpperCase()}!');
+    _msg('Imported $count MCQs; skipped $skipped duplicate(s).');
   }
 
   Future<void> _pickHtmlForNotes() async {
@@ -505,11 +520,11 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   void _addVid() {
     final t = _vT.text.trim(), u = _vU.text.trim();
     if (t.isEmpty || u.isEmpty) return _msg('Enter Title & YouTube Link');
-    final m = RegExp(r'(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})')
-        .firstMatch(u);
+    final id = youtubeVideoId(u);
+    if (id == null) return _msg('Enter a valid HTTPS YouTube link or 11-character video ID.');
     (_curSub()['videos'] as List).add({
       'title': t,
-      'youtubeVideoId': m != null ? m.group(1)! : u,
+      'youtubeVideoId': id,
       'duration': _vD.text.trim().isEmpty ? '18:00' : _vD.text.trim(),
     });
     _vT.clear();
@@ -517,6 +532,119 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     _saveLocal();
     setState(() {});
     _msg('Video added! 🎬');
+  }
+
+  Future<void> _manageQuestions(List rows, String prefix, String title) async {
+    await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(
+      builder: (ctx, refresh) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(width: 560, height: 420, child: Column(children: [
+          OutlinedButton.icon(icon: const Icon(Icons.add), label: const Text('Add MCQ'),
+            onPressed: () async {
+              final q = await _editQuestion(null, prefix);
+              if (!mounted || !ctx.mounted || q == null) return;
+              if (uniqueQuestions([q], rows.map((r) => Map<String, dynamic>.from(r))).isEmpty) {
+                _msg('Duplicate question.'); return;
+              }
+              rows.add(q); await _saveLocal();
+              if (ctx.mounted) refresh(() {});
+              if (mounted) setState(() {});
+            }),
+          Expanded(child: ListView.builder(itemCount: rows.length, itemBuilder: (_, i) {
+            final row = Map<String, dynamic>.from(rows[i]);
+            return ListTile(
+              title: Text((row['question'] ?? '').toString()),
+              subtitle: Text('Answer: ${(row['correctIndex'] is int ? (row['correctIndex'] as int) + 1 : '?')}'),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(icon: const Icon(Icons.edit), onPressed: () async {
+                  final q = await _editQuestion(row, prefix);
+                  if (!mounted || !ctx.mounted || q == null) return;
+                  if (uniqueQuestions([q], rows.asMap().entries.where((e) => e.key != i)
+                      .map((e) => Map<String, dynamic>.from(e.value))).isEmpty) {
+                    _msg('Duplicate question.'); return;
+                  }
+                  rows[i] = q; await _saveLocal();
+                  if (ctx.mounted) refresh(() {});
+                  if (mounted) setState(() {});
+                }),
+                IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
+                  final ok = await showDialog<bool>(context: ctx, builder: (c) => AlertDialog(
+                    title: const Text('Delete this question?'),
+                    actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                      FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete'))]));
+                  if (!mounted || !ctx.mounted || ok != true) return;
+                  rows.removeAt(i); await _saveLocal();
+                  if (ctx.mounted) refresh(() {});
+                  if (mounted) setState(() {});
+                }),
+              ]),
+            );
+          })),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done'))],
+      ),
+    ));
+  }
+
+  Future<Map<String, dynamic>?> _editQuestion(Map<String, dynamic>? old, String prefix) async {
+    final row = old ?? <String, dynamic>{};
+    final fields = <String, TextEditingController>{
+      for (final key in ['question','questionHi','explanation','explanationHi','yearTag'])
+        key: TextEditingController(text: (row[key] ?? '').toString()),
+    };
+    final en = row['options'] as List? ?? [];
+    final hi = row['optionsHi'] as List? ?? [];
+    final opts = List.generate(4, (i) => TextEditingController(text: i < en.length ? en[i].toString() : ''));
+    final optsHi = List.generate(4, (i) => TextEditingController(text: i < hi.length ? hi[i].toString() : ''));
+    int? correct = row['correctIndex'] is int && (row['correctIndex'] as int) >= 0 &&
+        (row['correctIndex'] as int) < 4 ? row['correctIndex'] as int : null;
+    String? error;
+    try {
+      return await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: Text(old == null ? 'Add bilingual MCQ' : 'Edit bilingual MCQ'),
+          content: SizedBox(width: 560, child: SingleChildScrollView(child: Column(children: [
+            for (final key in ['question','questionHi'])
+              TextField(controller: fields[key], maxLines: 3, decoration: InputDecoration(labelText: key)),
+            for (var i = 0; i < 4; i++) ...[
+              TextField(controller: opts[i], decoration: InputDecoration(labelText: 'Option ${i+1} (English)')),
+              TextField(controller: optsHi[i], decoration: InputDecoration(labelText: 'Option ${i+1} (Hindi)')),
+            ],
+            DropdownButtonFormField<int>(initialValue: correct, decoration: const InputDecoration(labelText: 'Correct option'),
+              items: List.generate(4, (i) => DropdownMenuItem(value: i, child: Text('Option ${i+1}'))),
+              onChanged: (v) => refresh(() => correct = v)),
+            for (final key in ['explanation','explanationHi','yearTag'])
+              TextField(controller: fields[key], maxLines: key == 'yearTag' ? 1 : 3, decoration: InputDecoration(labelText: key)),
+            if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+          ]))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(onPressed: () {
+              final choices = opts.map((c) => c.text.trim()).toList();
+              final translations = optsHi.map((c) => c.text.trim()).toList();
+              if (fields['question']!.text.trim().isEmpty || choices.any((s) => s.isEmpty) ||
+                  choices.map((s) => s.toLowerCase()).toSet().length != 4 || correct == null ||
+                  (translations.any((s) => s.isNotEmpty) && translations.any((s) => s.isEmpty))) {
+                refresh(() => error = 'Enter a question, four distinct options, a correct answer and all four Hindi options if translating.'); return;
+              }
+              final next = <String, dynamic>{...row, 'id': row['id'] ?? newQuestionId(prefix),
+                'type': row['type'] ?? 'mcq', 'options': choices, 'correctIndex': correct};
+              for (final e in fields.entries) {
+                final value = e.value.text.trim();
+                if (value.isEmpty && e.key != 'question' && e.key != 'explanation') {
+                  next.remove(e.key);
+                } else { next[e.key] = value; }
+              }
+              if (translations.every((s) => s.isNotEmpty)) { next['optionsHi'] = translations; }
+              else { next.remove('optionsHi'); }
+              Navigator.pop(ctx, next);
+            }, child: const Text('Save')),
+          ],
+        ),
+      ));
+    } finally {
+      for (final c in [...fields.values, ...opts, ...optsHi]) { c.dispose(); }
+    }
   }
 
   Widget _topicPickerBar() => Container(
@@ -694,6 +822,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                               'Currently in ${_sub.code}: Mocks (${(d['mockQuestions'] as List).length}) • PYQs (${(d['pyqQuestions'] as List).length})',
                               style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF880E4F)),
                             ),
+                            OutlinedButton.icon(onPressed: () => _manageQuestions(d[_bulkTarget == 'mock' ? 'mockQuestions' : 'pyqQuestions'] as List, '${_sub.id}_$_bulkTarget', 'Manage ${_bulkTarget.toUpperCase()} questions'), icon: const Icon(Icons.edit_note), label: const Text('Edit / delete saved questions')),
                             if (_previewParsed.isNotEmpty) ...[
                               const SizedBox(height: 8),
                               const Text('Preview Detected MCQs:', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -821,6 +950,9 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                         },
                         child: const Text('+ Add PDF Link'),
                       ),
+                      const Divider(),
+                      const Text('Premium mock drafts (private local editing only; public publishing blocked)'),
+                      OutlinedButton.icon(onPressed: () => _manageQuestions(p['exclusiveMocks'] as List, '${_packId}_premium_mock', 'Premium mock questions'), icon: const Icon(Icons.edit_note), label: Text('Manage premium mocks (${(p['exclusiveMocks'] as List).length})')),
                     ],
                   ),
                   TeacherLiveDoubtsTab(apiUrl: _appConfig.doubtApiUrl),

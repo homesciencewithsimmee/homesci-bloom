@@ -1,32 +1,11 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'auth_and_batch_screens.dart';
 import 'remote_app_config.dart';
 
 class GrowthApi {
-  static Future<Map<String, dynamic>> _post(
-    String url,
-    Map<String, dynamic> body,
-  ) async {
-    final clean = url.trim();
-    if (clean.isEmpty) return {'ok': false};
-    var res = await http
-        .post(
-          Uri.parse(clean),
-          headers: const {'Content-Type': 'text/plain; charset=utf-8'},
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 302 ||
-        res.statusCode == 301 ||
-        res.statusCode == 303) {
-      final loc = res.headers['location'];
-      if (loc != null && loc.isNotEmpty) {
-        res = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 20));
-      }
-    }
-    return jsonDecode(res.body) as Map<String, dynamic>;
+  // Do not send email-only identities, PINs or client-computed scores.
+  static Future<Map<String, dynamic>> _post(String url, Map<String, dynamic> body) async {
+    throw StateError('Secure leaderboard backend is not configured.');
   }
 
   /// Registers student login & automatically syncs any Premium Packs unlocked by Simmee Ma'am!
@@ -83,8 +62,8 @@ class GrowthApi {
               .map((e) => Map<String, dynamic>.from(e)),
         );
       }
-    } catch (_) {}
-    return [];
+    } catch (_) { throw StateError('Leaderboard unavailable.'); }
+    throw StateError('Leaderboard unavailable.');
   }
 
   static Future<Map<String, dynamic>?> fetchTeacherStudents(
@@ -131,6 +110,7 @@ class LeaderboardScreen extends StatefulWidget {
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
   bool _loading = true;
+  String? _error;
   List<Map<String, dynamic>> _entries = [];
 
   @override
@@ -140,14 +120,16 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     final url = ConfigScope.of(context).doubtApiUrl;
-    setState(() => _loading = true);
-    final list = await GrowthApi.fetchLeaderboard(url);
-    if (mounted) {
-      setState(() {
-        _entries = list;
-        _loading = false;
-      });
+    setState(() { _loading = true; _entries = []; _error = null; });
+    try {
+      final list = await GrowthApi.fetchLeaderboard(url);
+      if (mounted) setState(() => _entries = list);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Leaderboard unavailable until secure score verification is configured.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -172,6 +154,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         top: false,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
+            : _error != null ? Center(child: Text(_error!, textAlign: TextAlign.center))
             : _entries.isEmpty
                 ? Center(
                     child: Text(
@@ -286,6 +269,7 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
     if (mounted) {
       setState(() {
         _loading = false;
+        _students = []; _total = 0; _today = 0;
         if (res != null) {
           _total = res['totalStudents'] ?? 0;
           _today = res['activeToday'] ?? 0;
