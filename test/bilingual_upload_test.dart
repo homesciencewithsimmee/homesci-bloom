@@ -45,6 +45,11 @@ void main(){
     expect(q['type'],'statement');
     expect(q['question'],contains('Statement II'));
   });
+  test('structured whitespace is normalized',(){
+    final source=structuredHtmlTemplate.replaceFirst('Match List I with List II.','Match    List I with List II.');
+    final q=parseBilingualHtml(source,source,targetId:'t',isPyq:false).first;
+    expect(q['question'],'Match List I with List II.');
+  });
   test('normalize real YouTube links only',(){
     expect(youtubeUploadId('https://youtu.be/abcdefghijk'),'abcdefghijk');
     expect(youtubeUploadId('https://www.youtube.com/watch?v=abcdefghijk'),'abcdefghijk');

@@ -27,7 +27,7 @@ const structuredHtmlTemplate = '''<!doctype html>
 <article data-question="2" data-type="assertionReason" data-answer="A">
   <p data-field="question">Choose the correct assertion and reason relationship.</p>
   <p data-field="assertion">Vitamin C is water soluble.</p>
-  <p data-field="reason">Vitamin C dissolves in water.</p>
+  <p data-field="reason">Vitamin C has polar hydroxyl groups that interact with water.</p>
   <p data-option="A">Both are true and the reason explains the assertion.</p>
   <p data-option="B">Both are true but the reason does not explain the assertion.</p>
   <p data-option="C">Assertion is true but reason is false.</p>
@@ -170,7 +170,7 @@ Map<int,_Question> _parseStructured(dom.Document document,String lang){
     final type=card.attributes['data-type']??'mcq';
     if(!['mcq','matchList','assertionReason','statement'].contains(type))fail('Q$n: unsupported question type.');
     if(card.querySelector('script,style,img,iframe,object,embed,svg,[hidden]')!=null)fail('Q$n: remove hidden or unsupported content.');
-    String visible(dom.Element e)=>e.text.replaceAll(RegExp(r'\\s+'),' ').trim();
+    String visible(dom.Element e)=>e.text.replaceAll(RegExp(r'\s+'),' ').trim();
     dom.Element? field(String key,{bool requiredField=false}){
       final nodes=card.querySelectorAll('[data-field="$key"]');
       if(nodes.length>1||(requiredField&&nodes.isEmpty))fail('Q$n: missing or repeated $key.');
