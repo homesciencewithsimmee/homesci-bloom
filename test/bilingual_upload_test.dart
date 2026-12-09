@@ -50,6 +50,35 @@ void main(){
     final q=parseBilingualHtml(source,source,targetId:'t',isPyq:false).first;
     expect(q['question'],'Match List I with List II.');
   });
+  test('mixed question files keep all explanations and multi-line stems',(){
+    final extra='<article data-question="3" data-type="chronology" data-answer="B">'
+      '<div data-field="question"><p>Arrange the events.</p><p>I. First event</p><p>II. Second event</p></div>'
+      '<p data-option="A">II only</p><p data-option="B">I, II</p><p data-option="C">I only</p><p data-option="D">II, I</p>'
+      '<p data-field="answer">B</p><div data-field="explanation"><p>First paragraph.</p><p>Second paragraph.</p></div></article>';
+    final en=structuredHtmlTemplate.replaceFirst('</body>',extra+'</body>');
+    final hi=en.replaceFirst('Arrange the events.','घटनाओं को क्रम में रखें।')
+      .replaceFirst('First paragraph.','पहला अनुच्छेद।').replaceFirst('Second paragraph.','दूसरा अनुच्छेद।');
+    final qs=parseBilingualHtml(en,hi,targetId:'t',isPyq:false,requireExplanations:true);
+    expect(qs.length,3);
+    expect(qs.last['type'],'statement');
+    expect(qs.last['question'],'Arrange the events.\nI. First event\nII. Second event');
+    expect(qs.last['explanation'],'First paragraph.\nSecond paragraph.');
+    expect(qs.last['explanationHi'],'पहला अनुच्छेद।\nदूसरा अनुच्छेद।');
+    expect(qs.last['correctIndex'],1);
+    expect(()=>parseBilingualHtml(en,hi.replaceFirst('<p data-field="answer">B</p>','<p data-field="answer">C</p>'),targetId:'t',isPyq:false),throwsFormatException);
+    expect(()=>parseBilingualHtml(en,hi.replaceFirst('<div data-field="explanation"><p>पहला अनुच्छेद।</p><p>दूसरा अनुच्छेद।</p></div>',''),targetId:'t',isPyq:false,requireExplanations:true),throwsFormatException);
+  });
+  test('plain numbered explanations can span paragraphs',(){
+    final en=q(1,'First?','B')+'<p>Explanation: First line.</p><p>Second line.</p>'+q(2,'Next?','A')+'<p>Exp: Another explanation.</p>';
+    final hi=en.replaceFirst('First line.','पहली पंक्ति।').replaceFirst('Second line.','दूसरी पंक्ति।');
+    final qs=parseBilingualHtml(en,hi,targetId:'t',isPyq:false,requireExplanations:true);
+    expect(qs.length,2);
+    expect(qs.first['explanation'],'First line.\nSecond line.');
+    expect(qs.first['explanationHi'],'पहली पंक्ति।\nदूसरी पंक्ति।');
+  });
+  test('new studio uploads reject absent explanations',(){
+    expect(()=>parseBilingualHtml(q(1,'First?','B'),q(1,'पहला?','B'),targetId:'t',isPyq:false,requireExplanations:true),throwsFormatException);
+  });
   test('normalize real YouTube links only',(){
     expect(youtubeUploadId('https://youtu.be/abcdefghijk'),'abcdefghijk');
     expect(youtubeUploadId('https://www.youtube.com/watch?v=abcdefghijk'),'abcdefghijk');

@@ -32,10 +32,11 @@ const structuredHtmlTemplate = '''<!doctype html>
   <p data-option="B">Both are true but the reason does not explain the assertion.</p>
   <p data-option="C">Assertion is true but reason is false.</p>
   <p data-option="D">Assertion is false but reason is true.</p>
+  <p data-field="explanation">Both are true. Polar groups interact with water, explaining the solubility.</p>
 </article>
 </body></html>''';
 
-const pairedHtmlPrompt = '''Prepare TWO separate UTF-8 HTML files from my supplied questions: English and Hindi. Do not invent, omit, or change questions, correct answers, explanations, or verified exam dates. Translate accurately. Use one article per question, with matching unique data-question numbers, data-type and data-answer (A/B/C/D) in both files. Keep option order identical across languages. Types: mcq, matchList, assertionReason, statement. Use <p data-field="question"> for the complete stem (include all statements for statement questions), exactly four <p data-option="A"> through D, and optional <p data-field="explanation"> and <p data-field="year">. For matchList use a <table data-field="matchRows"> with exactly two nonempty cells per row and the same row order in both languages. For assertionReason use separate <p data-field="assertion"> and <p data-field="reason">. Do not include question headings outside articles, nested articles, scripts, images, or CSS-dependent answer keys. If an answer or translation is missing or ambiguous, flag it separately for teacher review rather than guessing.''';
+const pairedHtmlPrompt = '''Create exactly TWO separate UTF-8 HTML files: one English and one Hindi, containing ALL my supplied questions in order. Do not invent or omit questions, options, answer keys, explanations or verified exam dates. Use the same unique question number, question type and option order in both files. Each article must have four options and exactly one correct answer. Use <article data-question="1" data-type="mcq" data-answer="C">. Types: mcq, matchList, assertionReason, statement, multipleStatement, sequence, chronology, caseBased, numerical, application. Use <div data-field="question"> for the complete stem, case passage, numbered statements or sequence items (use separate paragraphs or line breaks). For assertionReason add separate data-field="assertion" and data-field="reason" elements. For matchList add a <table data-field="matchRows"> with 2–20 two-cell rows (no header row, merged cells or reordered entries). Put exactly four <p data-option="A"> through D after the stem. After the options, put <div data-field="explanation"> with the full supplied explanation, in that file's language; paragraphs, line breaks and bullet lists are allowed. A written answer may also be supplied using <p data-field="answer">C</p> and must agree with data-answer. Optional data-field="year" must use the same verified exam session label in both files. Close each article before the next. Do not include unlabelled content outside articles, scripts, images, CSS-dependent answers or nested articles. If any content is unclear or missing, flag it separately for teacher review, never guess.''';
 
 String? youtubeUploadId(String raw) {
   final value=raw.trim(), pattern=RegExp(r'^[A-Za-z0-9_-]{11}$');
@@ -89,6 +90,26 @@ List<String> _lines(String source){
   if(body!=null)visit(body);
   return out.toString().split(RegExp(r'[\r\n]+')).map((x)=>x.replaceAll(RegExp(r'\s+'),' ').trim()).where((x)=>x.isNotEmpty).toList();
 }
+// Preserve meaningful HTML paragraph/list/line breaks in plain-text question cards.
+String _questionText(dom.Element root) {
+  final out=StringBuffer();
+  void visit(dom.Node node) {
+    if(node is dom.Text) {
+      out.write(node.data.replaceAll(RegExp(r'\s+'),' '));
+      return;
+    }
+    if(node is! dom.Element)return;
+    final block=_blocks.contains(node.localName);
+    if(block)out.write('\n');
+    if(node.localName=='li')out.write('• ');
+    for(final child in node.nodes)visit(child);
+    if(block)out.write('\n');
+  }
+  visit(root);
+  return out.toString().split('\n').map((line)=>line.replaceAll(RegExp(r'[\t ]+'),' ').trim())
+      .where((line)=>line.isNotEmpty).join('\n');
+}
+
 String _digits(String s){const hi='०१२३४५६७८९';return s.split('').map((c)=>hi.contains(c)?hi.indexOf(c).toString():c).join();}
 String _norm(String s)=>s.toLowerCase().trim().replaceAll(RegExp(r'\s+'),' ');
 int _choice(String s){
@@ -100,7 +121,7 @@ int _choice(String s){
 }
 class _Question{
   final int number;
-  final String question;
+  String question;
   final options=List<String>.filled(4,'');
   int answer=-1;
   String explanation='',year='',type='mcq',assertion='',reason='';
@@ -115,9 +136,11 @@ Map<int,_Question> _parse(String source,String lang){
   final qp=RegExp(r'^(?:(?:Q(?:uestion)?\.?|प्रश्न)\s*)?([0-9०-९]+)\s*[.):\-]\s*(.+)$',caseSensitive:false);
   final op=RegExp(r'^\(?([A-Da-dकखगघ])\s*[.)：:]\s*(.+)$');
   final ap=RegExp(r'^(?:Ans(?:wer)?|Correct(?: Answer)?|Key|उत्तर|सही उत्तर)\s*[:：\-]\s*\(?([A-Da-d1-4१-४कखगघ])\)?[.]?$',caseSensitive:false);
-  final ep=RegExp(r'^(?:Exp(?:lanation)?|Solution|व्याख्या|हल)\s*[:：\-]\s*(.+)$',caseSensitive:false);
+  final ep=RegExp(r'^(?:Exp(?:lanation)?|Solution|व्याख्या|स्पष्टीकरण|हल)\s*[:：\-]\s*(.*)$',caseSensitive:false);
   final yp=RegExp(r'^(?:Year|Session|Exam|वर्ष)\s*[:：\-]\s*(.+)$',caseSensitive:false);
   _Question? current;
+  var readingExplanation=false;
+  var hasExplanationLabel=false;
   Never fail(String message)=>throw FormatException('$lang: $message');
   void finish(){
     final q=current;
@@ -133,25 +156,33 @@ Map<int,_Question> _parse(String source,String lang){
       final number=int.parse(_digits(q.group(1)!));
       if(number<1||number>100000)fail('Question number out of range.');
       current=_Question(number,q.group(2)!);
+      readingExplanation=false;
+      hasExplanationLabel=false;
       continue;
     }
     final active=current;
     if(active==null)continue;
     final o=op.firstMatch(line),a=ap.firstMatch(line),e=ep.firstMatch(line),y=yp.firstMatch(line);
     if(o!=null){
+      if(active.answer>=0||readingExplanation)fail('Q${active.number}: option after answer or explanation. Use the advanced template for lists within explanations.');
       final idx=_choice(o.group(1)!);
       if(idx<0||active.options[idx].isNotEmpty)fail('Q${active.number}: repeated option.');
       active.options[idx]=o.group(2)!;
     }else if(a!=null){
-      if(active.answer!=-1)fail('Q${active.number}: repeated answer key.');
+      if(active.answer!=-1||readingExplanation||active.options.any((v)=>v.isEmpty))fail('Q${active.number}: place one answer key after all four options.');
       active.answer=_choice(a.group(1)!);
     }else if(e!=null){
-      if(active.explanation.isNotEmpty)fail('Q${active.number}: repeated explanation.');
+      if(hasExplanationLabel||active.answer<0)fail('Q${active.number}: place one explanation after the answer.');
+      hasExplanationLabel=true;
+      readingExplanation=true;
       active.explanation=e.group(1)!;
     }else if(y!=null){
       if(active.year.isNotEmpty)fail('Q${active.number}: repeated year.');
       active.year=y.group(1)!;
-    }else{fail('Q${active.number}: unsupported line. Use the numbered HTML template.');}
+      readingExplanation=false;
+    }else if(readingExplanation){
+      active.explanation=[active.explanation,line].where((v)=>v.isNotEmpty).join('\n');
+    }else{fail('Q${active.number}: unsupported line. Use the advanced HTML template for complex questions.');}
   }
   finish();
   if(questions.isEmpty||questions.length>300)fail('Upload 1–300 numbered questions per file.');
@@ -167,25 +198,40 @@ Map<int,_Question> _parseStructured(dom.Document document,String lang){
     if(card.localName!='article'||card.querySelector('[data-question]')!=null)fail('Use one separate article per question.');
     final n=int.tryParse(_digits(card.attributes['data-question']??''));
     if(n==null||n<1||n>100000||result.containsKey(n))fail('Missing or duplicate question number.');
-    final type=card.attributes['data-type']??'mcq';
-    if(!['mcq','matchList','assertionReason','statement'].contains(type))fail('Q$n: unsupported question type.');
+    final rawType=card.attributes['data-type']??'mcq';
+    // These formats still use one correct choice from four options.
+    const types={'mcq':'mcq','matchList':'matchList','assertionReason':'assertionReason',
+      'statement':'statement','multipleStatement':'statement','sequence':'statement',
+      'chronology':'statement','caseBased':'mcq','numerical':'mcq','application':'mcq'};
+    final type=types[rawType];
+    if(type==null)fail('Q$n: unsupported question type.');
     if(card.querySelector('script,style,img,iframe,object,embed,svg,[hidden]')!=null)fail('Q$n: remove hidden or unsupported content.');
-    String visible(dom.Element e)=>e.text.replaceAll(RegExp(r'\s+'),' ').trim();
+    String visible(dom.Element e)=>_questionText(e);
     dom.Element? field(String key,{bool requiredField=false}){
       final nodes=card.querySelectorAll('[data-field="$key"]');
       if(nodes.length>1||(requiredField&&nodes.isEmpty))fail('Q$n: missing or repeated $key.');
       if(nodes.isEmpty)return null;
+      if(nodes.single.parent!=card)fail('Q$n: $key must be a direct field of the article.');
+      if(key!='matchRows'&&nodes.single.querySelector('table')!=null)fail('Q$n: use matchRows for a matching table; other tables need a supported format.');
       if(visible(nodes.single).isEmpty)fail('Q$n: empty $key.');
       return nodes.single;
     }
     final question=field('question',requiredField:true)!;
     final q=_Question(n,visible(question))..type=type;
-    final answer=(card.attributes['data-answer']??'').trim();
-    if(!RegExp(r'^[A-Da-d1-4१-४कखगघ]$').hasMatch(answer))fail('Q$n: add one explicit answer (A–D).');
+    final answerField=field('answer');
+    final attrAnswer=card.attributes['data-answer']?.trim();
+    final answer=attrAnswer??(answerField==null?'':visible(answerField));
+    final answerPattern=RegExp(r'^[A-Da-d1-4१-४कखगघ]$');
+    if(!answerPattern.hasMatch(answer))fail('Q$n: add one explicit answer (A–D).');
+    if(answerField!=null){
+      final written=visible(answerField);
+      if(!answerPattern.hasMatch(written)||_choice(written)!=_choice(answer))fail('Q$n: conflicting written answer and answer key.');
+    }
     q.answer=_choice(answer);
     final options=card.querySelectorAll('[data-option]');
     if(options.length!=4)fail('Q$n: exactly four options are required.');
     for(final option in options){
+      if(option.parent!=card||option.querySelector('table')!=null)fail('Q$n: each option must be a direct text field.');
       final key=(option.attributes['data-option']??'').trim();
       if(!RegExp(r'^[A-Da-dकखगघ]$').hasMatch(key))fail('Q$n: invalid option label.');
       final i=_choice(key), value=visible(option);
@@ -193,8 +239,9 @@ Map<int,_Question> _parseStructured(dom.Document document,String lang){
       q.options[i]=value;
     }
     if(q.options.any((o)=>o.isEmpty)||q.options.map(_norm).toSet().length!=4)fail('Q$n: four distinct options are required.');
-    q.explanation=field('explanation')?.text.trim()??'';
-    q.year=field('year')?.text.trim()??'';
+    final explanation=field('explanation'),year=field('year');
+    q.explanation=explanation==null?'':visible(explanation);
+    q.year=year==null?'':visible(year);
     final assertion=field('assertion'),reason=field('reason'),table=field('matchRows');
     if(type=='assertionReason'){
       if(assertion==null||reason==null||table!=null)fail('Q$n: assertion and reason are required; no match table.');
@@ -213,12 +260,15 @@ Map<int,_Question> _parseStructured(dom.Document document,String lang){
       fail('Q$n: use the matching question type for these fields.');
     }
     for(final f in card.querySelectorAll('[data-field]')){
-      if(!['question','explanation','year','assertion','reason','matchRows'].contains(f.attributes['data-field']))fail('Q$n: unsupported field.');
+      if(!['question','answer','explanation','year','assertion','reason','matchRows'].contains(f.attributes['data-field']))fail('Q$n: unsupported field.');
     }
     // Reject unlabelled visible content instead of silently dropping a question or answer.
     for(final node in card.nodes){
       if(node is dom.Text&&node.data.trim().isNotEmpty)fail('Q$n: unlabelled text inside article.');
-      if(node is dom.Element&&!node.attributes.containsKey('data-field')&&!node.attributes.containsKey('data-option'))fail('Q$n: label each direct content element.');
+      if(node is dom.Element){
+        final field=node.attributes.containsKey('data-field'),option=node.attributes.containsKey('data-option');
+        if(field==option)fail('Q$n: use exactly one field or option label per direct content element.');
+      }
     }
     result[n]=q;
   }
@@ -233,12 +283,15 @@ Map<int,_Question> _parseStructured(dom.Document document,String lang){
   return result;
 }
 
-List<Map<String,dynamic>> parseBilingualHtml(String english,String hindi,{required String targetId,required bool isPyq}){
+List<Map<String,dynamic>> parseBilingualHtml(String english,String hindi,{required String targetId,required bool isPyq,bool requireExplanations=false}){
   final en=_parse(english,'English'),hi=_parse(hindi,'Hindi');
   if(en.length!=hi.length||en.keys.any((n)=>!hi.containsKey(n)))throw const FormatException('English and Hindi question numbers must match exactly.');
   final ordered=en.keys.toList()..sort();
   return ordered.map((n){
     final a=en[n]!,b=hi[n]!;
+    if(requireExplanations&&(a.explanation.trim().isEmpty||b.explanation.trim().isEmpty)){
+      throw FormatException('Q$n: add an explanation in ${a.explanation.trim().isEmpty&&b.explanation.trim().isEmpty?"both languages":a.explanation.trim().isEmpty?"English":"Hindi"}.');
+    }
     if(a.type!=b.type)throw FormatException('Q$n: English and Hindi question types disagree.');
     if(a.matchRows?.length!=b.matchRows?.length)throw FormatException('Q$n: English and Hindi match-table row counts disagree.');
     if(a.answer!=b.answer)throw FormatException('Q$n: English and Hindi answer keys disagree. Check option order.');

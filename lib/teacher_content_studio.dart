@@ -106,7 +106,7 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
   Future<void> _review()async{
     if(_en==null||_hi==null){setState(()=>_message='Select both language files.');return;}
     try{
-      final questions=parseBilingualHtml(_en!.text,_hi!.text,targetId:widget.targetId,isPyq:widget.isPyq);
+      final questions=parseBilingualHtml(_en!.text,_hi!.text,targetId:widget.targetId,isPyq:widget.isPyq,requireExplanations:true);
       final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
         title:Text('Review ${questions.length} MCQs'),
         content:TeacherQuestionLanguagePreview(questions:questions,existingCount:widget.existingCount),
@@ -121,7 +121,7 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
   }
   @override Widget build(BuildContext context){super.build(context);return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(widget.title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
-    Text('${widget.existingCount} questions in this draft bank. Use matching question numbers, types and answer keys in both HTML files. Supports MCQs, matching tables, assertion–reason and statement questions.'),
+    Text('${widget.existingCount} questions in this draft bank. Use matching question numbers, types and answer keys in both HTML files. Mix standard MCQs, matching tables, assertion–reason, statements, sequences, chronology, case-based and numerical questions in each file. Include four options, one correct answer and an explanation after each question in both languages. Use the advanced template for mixed formats.'),
     if(widget.isPyq)const Text('Only upload verified past-paper material and exam labels.'),
     _fileButton('English MCQ HTML',_en,()=>_pick(false),_busy),
     _fileButton('Hindi MCQ HTML',_hi,()=>_pick(true),_busy),
@@ -172,7 +172,11 @@ class _TeacherQuestionLanguagePreviewState extends State<TeacherQuestionLanguage
           ]),
           for(var j=0;j<opts.length;j++)Text('${String.fromCharCode(65+j)}) ${opts[j]}',
             style:TextStyle(color:j==q['correctIndex']?Colors.green.shade800:null,fontWeight:j==q['correctIndex']?FontWeight.bold:null)),
-          if(explanation.isNotEmpty)Text(explanation),
+          if(explanation.isNotEmpty)...[
+            const SizedBox(height:8),
+            Text(_hi?'व्याख्या':'Explanation',style:const TextStyle(fontWeight:FontWeight.bold)),
+            Text(explanation),
+          ],
         ])));
       })),
     ]));
