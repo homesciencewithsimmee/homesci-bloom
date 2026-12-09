@@ -68,63 +68,36 @@ class ResponsiveVideoStudyLayout extends StatelessWidget {
         final h = box.maxHeight;
         final isSideBySide = w >= 660 && w > h;
 
-        if (isSideBySide) {
-          final leftW = (w * 0.44).clamp(270.0, 520.0);
-          return Stack(
-            children: [
-              Positioned(
-                top: 0,
-                bottom: 0,
-                left: 0,
-                width: leftW,
-                child: SingleChildScrollView(
-                  child: videoFrame,
-                ),
-              ),
-              AnimatedPadding(
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
-                padding: EdgeInsets.only(left: isFullScreenStudy ? 0 : leftW),
-                child: studyPanel,
-              ),
-            ],
-          );
-        }
-
-        // Portrait phones, portrait tablets & split-screen multi-window
-        final naturalH = ((w - 32) * 9 / 16) + 58;
-        final maxAllowedH = (h * 0.42).clamp(155.0, 340.0);
-        final finalVideoH = naturalH > maxAllowedH ? maxAllowedH : naturalH;
-        final maxVideoW = (((finalVideoH - 58) * 16 / 9) + 32).clamp(220.0, w);
-
-        return Stack(
-          children: [
-            Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: maxVideoW,
-                  maxHeight: finalVideoH,
-                ),
-                child: videoFrame,
-              ),
-            ),
-            AnimatedPadding(
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOutCubic,
-              padding: EdgeInsets.only(top: isFullScreenStudy ? 0 : finalVideoH),
-              child: studyPanel,
-            ),
-          ],
-        );
+        // Keep the same mounted video and study elements through tab changes,
+        // full-screen toggles and orientation changes.
+        final leftW = isSideBySide ? (w * 0.44).clamp(0.0, 520.0).toDouble() : 0.0;
+        final naturalH = ((w - 32).clamp(0.0,w) * 9 / 16) + 58;
+        final maxAllowedH = (h * 0.36).clamp(0.0, 340.0).toDouble();
+        final videoH = naturalH.clamp(0.0,maxAllowedH).toDouble();
+        final videoW = (((videoH - 58).clamp(0.0,videoH) * 16 / 9) + 20).clamp(0.0,w).toDouble();
+        return Stack(children: [
+          Positioned(
+            left: isSideBySide ? 0 : (w-videoW)/2,
+            top: 0,
+            width: isSideBySide ? leftW : videoW,
+            height: isSideBySide ? h : videoH,
+            child: IgnorePointer(ignoring:isFullScreenStudy,
+              child: ExcludeSemantics(excluding:isFullScreenStudy,
+                child: SingleChildScrollView(physics:const NeverScrollableScrollPhysics(),child:videoFrame))),
+          ),
+          Padding(
+            padding: EdgeInsets.only(
+              left: !isFullScreenStudy && isSideBySide ? leftW : 0,
+              top: !isFullScreenStudy && !isSideBySide ? videoH : 0),
+            child: studyPanel,
+          ),
+        ]);
       },
     );
   }
 }
 
-/// Reserve the entire study area for the Mock tab, without changing the
-/// user's manual full-screen preference. Uses the shared TabController so
-/// both tapping a tab and swiping between tabs update the layout.
+/// All study tabs share the video layout. Only the explicit full-screen control expands it.
 class LectureStudyTabLayout extends StatelessWidget {
   final Widget videoFrame;
   final bool isFullScreenStudy;
@@ -139,17 +112,10 @@ class LectureStudyTabLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tabs = DefaultTabController.of(context);
-    return AnimatedBuilder(
-      animation: tabs,
-      builder: (context, _) {
-        final hideLectureHeader = isFullScreenStudy || tabs.index == 2;
-        return ResponsiveVideoStudyLayout(
-          isFullScreenStudy: hideLectureHeader,
-          videoFrame: videoFrame,
-          studyPanel: studyPanelBuilder(context, hideLectureHeader),
-        );
-      },
+    return ResponsiveVideoStudyLayout(
+      isFullScreenStudy: isFullScreenStudy,
+      videoFrame: videoFrame,
+      studyPanel: studyPanelBuilder(context,isFullScreenStudy),
     );
   }
 }

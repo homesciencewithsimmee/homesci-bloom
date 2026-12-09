@@ -109,34 +109,7 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
       final questions=parseBilingualHtml(_en!.text,_hi!.text,targetId:widget.targetId,isPyq:widget.isPyq);
       final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
         title:Text('Review ${questions.length} MCQs'),
-        content:SizedBox(width:540,height:400,child:Column(children:[
-          Text('Replaces ${widget.existingCount} existing draft questions in this destination. Check translations, option order and correct answers.'),
-          const SizedBox(height:10),
-          Expanded(child:ListView.builder(itemCount:questions.length,itemBuilder:(_,i){
-            final q=questions[i],en=q['options'] as List,hi=q['optionsHi'] as List;
-            return Card(child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text('${i+1}. ${q['question']}',style:const TextStyle(fontWeight:FontWeight.bold)),
-              Text(q['questionHi'] as String),
-              if(q['type']=='assertionReason')...[
-                Text('Assertion: ${q['assertion']}'),
-                Text('कथन: ${q['assertionHi']}'),
-                Text('Reason: ${q['reason']}'),
-                Text('कारण: ${q['reasonHi']}'),
-              ],
-              if(q['type']=='matchList')...[
-                for(var r=0;r<(q['matchRows'] as List).length;r++)
-                  Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Text((q['matchRows'][r] as List).join('  |  ')),
-                    Text((q['matchRowsHi'][r] as List).join('  |  ')),
-                  ])),
-              ],
-              for(var j=0;j<4;j++)Text('${String.fromCharCode(65+j)}) ${en[j]} / ${hi[j]}',
-                style:TextStyle(color:j==q['correctIndex']?Colors.green.shade800:null,fontWeight:j==q['correctIndex']?FontWeight.bold:null)),
-              if((q['explanation'] as String).isNotEmpty)Text(q['explanation'] as String),
-              if((q['explanationHi'] as String).isNotEmpty)Text(q['explanationHi'] as String),
-            ])));
-          })),
-        ])),
+        content:TeacherQuestionLanguagePreview(questions:questions,existingCount:widget.existingCount),
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
           FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Replace draft bank'))]));
       if(!mounted||confirm!=true)return;
@@ -160,4 +133,48 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
     ]),
     if(_message.isNotEmpty)Text(_message),
   ])));}
+}
+
+
+/// Review either complete language bank without changing the paired answers.
+class TeacherQuestionLanguagePreview extends StatefulWidget {
+  final List<Map<String,dynamic>> questions;
+  final int existingCount;
+  const TeacherQuestionLanguagePreview({super.key,required this.questions,required this.existingCount});
+  @override State<TeacherQuestionLanguagePreview> createState()=>_TeacherQuestionLanguagePreviewState();
+}
+class _TeacherQuestionLanguagePreviewState extends State<TeacherQuestionLanguagePreview>{
+  bool _hi=false;
+  @override Widget build(BuildContext context){
+    return SizedBox(width:540,height:400,child:Column(children:[
+      Text('Replaces ${widget.existingCount} existing draft questions. Review both languages, option order and correct answers.'),
+      const SizedBox(height:8),
+      SegmentedButton<bool>(
+        segments:const [ButtonSegment(value:false,label:Text('English')),ButtonSegment(value:true,label:Text('हिंदी'))],
+        selected:{_hi},onSelectionChanged:(v)=>setState(()=>_hi=v.single)),
+      const SizedBox(height:8),
+      Expanded(child:ListView.builder(itemCount:widget.questions.length,itemBuilder:(_,i){
+        final q=widget.questions[i];
+        final suffix=_hi?'Hi':'';
+        final opts=q['options$suffix'] as List;
+        final rows=q['matchRows$suffix'] as List?;
+        final explanation=q['explanation$suffix'] as String? ?? '';
+        return Card(child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('${i+1}. ${q['question$suffix']}',style:const TextStyle(fontWeight:FontWeight.bold)),
+          if(q['type']=='assertionReason')...[
+            Text('${_hi?"कथन":"Assertion"}: ${q['assertion$suffix']}'),
+            Text('${_hi?"कारण":"Reason"}: ${q['reason$suffix']}'),
+          ],
+          if(rows!=null) Table(border:TableBorder.all(color:Colors.pink.shade100),children:[
+            for(final row in rows)TableRow(children:[
+              for(final cell in row as List)Padding(padding:const EdgeInsets.all(6),child:Text(cell.toString())),
+            ]),
+          ]),
+          for(var j=0;j<opts.length;j++)Text('${String.fromCharCode(65+j)}) ${opts[j]}',
+            style:TextStyle(color:j==q['correctIndex']?Colors.green.shade800:null,fontWeight:j==q['correctIndex']?FontWeight.bold:null)),
+          if(explanation.isNotEmpty)Text(explanation),
+        ])));
+      })),
+    ]));
+  }
 }

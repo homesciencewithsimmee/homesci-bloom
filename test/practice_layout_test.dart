@@ -3,14 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/responsive_layout.dart';
 
 void main() {
-  testWidgets('Mock expands without changing manual full-screen preference', (tester) async {
+  testWidgets('Mock and PYQs keep video visible until manual full-screen', (tester) async {
     const panelKey = ValueKey('study-panel');
     final headerStates = <bool>[];
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+    var full=false;
+    late StateSetter change;
+    await tester.pumpWidget(MaterialApp(home: StatefulBuilder(builder:(context,setState){change=setState;return Scaffold(body: Center(
       child: SizedBox(width: 320, height: 400,
         child: DefaultTabController(length: 3,
           child: LectureStudyTabLayout(
-            isFullScreenStudy: false,
+            isFullScreenStudy: full,
             videoFrame: const ColoredBox(color: Colors.pink),
             studyPanelBuilder: (context, hideHeader) {
               headerStates.add(hideHeader);
@@ -26,16 +28,28 @@ void main() {
           ),
         ),
       ),
-    ))));
+    ));})));
     await tester.pumpAndSettle();
     final notesHeight = tester.getSize(find.byKey(panelKey)).height;
     expect(notesHeight, lessThan(400));
     expect(headerStates.last, isFalse);
     await tester.tap(find.text('Mock'));
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byKey(panelKey)).height, 400);
-    expect(headerStates.last, isTrue);
+    expect(tester.getSize(find.byKey(panelKey)).height, notesHeight);
+    expect(headerStates.last, isFalse);
     expect(find.text('Mock content'), findsOneWidget);
+    change(()=>full=true);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(panelKey)).height,400);
+    expect(find.text('Mock content'),findsOneWidget);
+    change(()=>full=false);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(panelKey)).height,notesHeight);
+    expect(find.text('Mock content'),findsOneWidget);
+    await tester.tap(find.text('PYQs'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(panelKey)).height,notesHeight);
+    expect(find.text('PYQ content'),findsOneWidget);
     await tester.tap(find.text('Notes'));
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byKey(panelKey)).height, notesHeight);

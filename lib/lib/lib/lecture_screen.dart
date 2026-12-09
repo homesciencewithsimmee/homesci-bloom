@@ -244,12 +244,13 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
       child: Builder(builder: (context) {
         final tabs = DefaultTabController.of(context);
         return AnimatedBuilder(animation: tabs, builder: (context, _) {
-          final inMock = tabs.index == 2;
           final exitToNotes = tabs.index != 0 || _isFullScreenStudy;
           return PopScope(
             canPop: !exitToNotes,
             onPopInvokedWithResult: (didPop, _) {
-              if (!didPop && exitToNotes) _returnToNotes(tabs);
+              if (!didPop && exitToNotes) {
+                if (_isFullScreenStudy) { _toggleFullScreenStudy(); } else { _returnToNotes(tabs); }
+              }
             },
             child: Stack(
         children: [
@@ -259,7 +260,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
               foregroundColor: Colors.white,
               leading: BackButton(onPressed: () {
                 if (exitToNotes) {
-                  _returnToNotes(tabs);
+                  if (_isFullScreenStudy) { _toggleFullScreenStudy(); } else { _returnToNotes(tabs); }
                 } else {
                   Navigator.maybePop(context);
                 }
@@ -288,11 +289,9 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
               ),
               actions: [
                 IconButton(
-                  tooltip: inMock ? (hi ? 'नोट्स पर लौटें' : 'Return to Notes') :
-                      (_isFullScreenStudy ? AppStrings.t('exit_full', hi) : AppStrings.t('full_screen', hi)),
-                  icon: Icon(inMock || _isFullScreenStudy
-                    ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded),
-                  onPressed: inMock ? () => _returnToNotes(tabs) : _toggleFullScreenStudy,
+                  tooltip: _isFullScreenStudy ? AppStrings.t('exit_full', hi) : AppStrings.t('full_screen', hi),
+                  icon: Icon(_isFullScreenStudy ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded),
+                  onPressed: _toggleFullScreenStudy,
                 ),
                 IconButton(
                   icon: Icon(
@@ -450,8 +449,8 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                                     title:
                                         '${widget.subTopic.code} Practice Mock',
                                     unitNumber: widget.unit.unitNumber,
-                                    isFullScreen: true,
-                                    onToggleFullScreen: () => _returnToNotes(tabs),
+                                    isFullScreen: _isFullScreenStudy,
+                                    onToggleFullScreen: _toggleFullScreenStudy,
                                     onReturnToNotes: () => _returnToNotes(tabs),
                                     onHighScore: () =>
                                         setState(() => _celebrate = true),
@@ -542,6 +541,7 @@ class _ContentTopBar extends StatelessWidget {
   final bool? isFullScreen;
   final VoidCallback? onToggleFullScreen;
   final Widget? trailing;
+  final VoidCallback? onSmaller, onLarger;
 
   const _ContentTopBar({
     required this.localHi,
@@ -550,6 +550,8 @@ class _ContentTopBar extends StatelessWidget {
     this.isFullScreen,
     this.onToggleFullScreen,
     this.trailing,
+    this.onSmaller,
+    this.onLarger,
   });
 
   @override
@@ -560,7 +562,9 @@ class _ContentTopBar extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
+          Expanded(child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(mainAxisSize:MainAxisSize.min,
             children: [
               InkWell(
                 onTap: () => onToggleLang(!localHi),
@@ -639,8 +643,20 @@ class _ContentTopBar extends StatelessWidget {
                   ),
                 ),
               ],
+              if(onSmaller!=null) IconButton(
+                tooltip:localHi?'अक्षर छोटे करें':'Smaller text',
+                icon:const Icon(Icons.text_decrease,size:18),
+                visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,
+                constraints:const BoxConstraints(minWidth:36,minHeight:36),
+                onPressed:onSmaller),
+              if(onLarger!=null) IconButton(
+                tooltip:localHi?'अक्षर बड़े करें':'Larger text',
+                icon:const Icon(Icons.text_increase,size:18),
+                visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,
+                constraints:const BoxConstraints(minWidth:36,minHeight:36),
+                onPressed:onLarger),
             ],
-          ),
+          ))),
           if (trailing != null) trailing!,
         ],
       ),
@@ -689,24 +705,8 @@ class _NotesTabState extends State<NotesTab>
           accentColor: widget.accentColor,
           isFullScreen: widget.isFullScreen,
           onToggleFullScreen: widget.onToggleFullScreen,
-          trailing: Row(
-            children: [
-              IconButton(
-                icon: const Icon(Icons.text_decrease, size: 18),
-                visualDensity: VisualDensity.compact,
-                onPressed: () {
-                  if (_fontSize > 12) setState(() => _fontSize -= 1);
-                },
-              ),
-              IconButton(
-                icon: const Icon(Icons.text_increase, size: 18),
-                visualDensity: VisualDensity.compact,
-                onPressed: () {
-                  if (_fontSize < 22) setState(() => _fontSize += 1);
-                },
-              ),
-            ],
-          ),
+          onSmaller: ()=>setState(()=>_fontSize=(_fontSize-1).clamp(12.0,22.0).toDouble()),
+          onLarger: ()=>setState(()=>_fontSize=(_fontSize+1).clamp(12.0,22.0).toDouble()),
         ),
         Expanded(
           child: Container(
@@ -868,6 +868,7 @@ class PyqTab extends StatefulWidget {
 }
 
 class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
+  double _questionScale=1;
   final Map<String, int> _attempted = {};
   final Set<String> _expanded = {};
   bool? _localHi;
@@ -895,9 +896,13 @@ class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
           accentColor: widget.accentColor,
           isFullScreen: widget.isFullScreen,
           onToggleFullScreen: widget.onToggleFullScreen,
+          onSmaller: ()=>setState(()=>_questionScale=(_questionScale-.1).clamp(.8,1.5).toDouble()),
+            onLarger: ()=>setState(()=>_questionScale=(_questionScale+.1).clamp(.8,1.5).toDouble()),
         ),
         Expanded(
-          child: ListView.builder(
+          child: MediaQuery(
+            data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(MediaQuery.textScalerOf(context).scale(_questionScale))),
+            child: ListView.builder(
             padding: const EdgeInsets.all(14),
             itemCount: widget.questions.length,
             itemBuilder: (context, idx) {
@@ -1020,8 +1025,8 @@ class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
                         if (answered) FloralAnswerFeedback(
                           key: ValueKey('pyq-feedback-${q.id}-$picked'),
                           correct: picked == q.correctIndex, isHindi: hi),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Wrap(
+                          spacing: 6,
                           children: [
                             TextButton.icon(
                               onPressed: () {
@@ -1087,7 +1092,7 @@ class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
                 ),
               );
             },
-          ),
+          )),
         ),
       ],
     );
@@ -1122,6 +1127,7 @@ class PracticeMockTab extends StatefulWidget {
 
 class _PracticeMockTabState extends State<PracticeMockTab>
     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
+  double _questionScale=1;
   bool _started = false;
   bool _submitted = false;
   bool _confirming = false;
@@ -1344,8 +1350,12 @@ class _PracticeMockTabState extends State<PracticeMockTab>
             accentColor: widget.accentColor,
             isFullScreen: widget.isFullScreen,
             onToggleFullScreen: widget.onToggleFullScreen,
+            onSmaller: ()=>setState(()=>_questionScale=(_questionScale-.1).clamp(.8,1.5).toDouble()),
+            onLarger: ()=>setState(()=>_questionScale=(_questionScale+.1).clamp(.8,1.5).toDouble()),
           ),
           Expanded(
+            child: MediaQuery(
+            data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(MediaQuery.textScalerOf(context).scale(_questionScale))),
             child: PracticeStartScroll(
                 child: Card(
                   child: Padding(
@@ -1401,7 +1411,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                     ),
                   ),
                 ),
-            ),
+            )),
           ),
         ],
       );
@@ -1420,8 +1430,12 @@ class _PracticeMockTabState extends State<PracticeMockTab>
             accentColor: widget.accentColor,
             isFullScreen: widget.isFullScreen,
             onToggleFullScreen: widget.onToggleFullScreen,
+            onSmaller: ()=>setState(()=>_questionScale=(_questionScale-.1).clamp(.8,1.5).toDouble()),
+            onLarger: ()=>setState(()=>_questionScale=(_questionScale+.1).clamp(.8,1.5).toDouble()),
           ),
           Expanded(
+            child: MediaQuery(
+            data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(MediaQuery.textScalerOf(context).scale(_questionScale))),
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -1528,7 +1542,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                   );
                 }),
               ],
-            ),
+            )),
           ),
         ],
       );
@@ -1547,6 +1561,8 @@ class _PracticeMockTabState extends State<PracticeMockTab>
           accentColor: widget.accentColor,
           isFullScreen: widget.isFullScreen,
           onToggleFullScreen: widget.onToggleFullScreen,
+            onSmaller: ()=>setState(()=>_questionScale=(_questionScale-.1).clamp(.8,1.5).toDouble()),
+            onLarger: ()=>setState(()=>_questionScale=(_questionScale+.1).clamp(.8,1.5).toDouble()),
           trailing: ValueListenableBuilder<int>(
             valueListenable: _secondsLeft,
             builder: (_, sec, __) => Text(
@@ -1559,6 +1575,13 @@ class _PracticeMockTabState extends State<PracticeMockTab>
             ),
           ),
         ),
+        Expanded(
+          child: MediaQuery(
+            data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(MediaQuery.textScalerOf(context).scale(_questionScale))),
+            child: ListView(
+            key: ValueKey('practice-question-${_attemptId}-$currentIndex'),
+            padding: const EdgeInsets.all(12),
+            children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1572,11 +1595,6 @@ class _PracticeMockTabState extends State<PracticeMockTab>
               'Answered: ${_answers.length} • Unanswered: ${_questions.length - _answers.length}'),
           ]),
         ),
-        Expanded(
-          child: ListView(
-            key: ValueKey('practice-question-${_attemptId}-$currentIndex'),
-            padding: const EdgeInsets.all(15),
-            children: [
               Wrap(spacing: 6, children: [
                 TextButton.icon(onPressed: () { if (_canEdit()) showNtaQuestionPalette(context: context, total: _questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) => _goTo(currentIndex, i)); }, icon: const Icon(Icons.grid_view_rounded), label: Text(hi ? 'प्रश्न' : 'Questions')),
                 TextButton.icon(onPressed: () { if (_canEdit()) setState(() { if (!_flagged.add(_idx)) _flagged.remove(_idx); }); }, icon: Icon(_flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag), label: Text(hi ? 'रिव्यू' : 'Review')),
@@ -1631,14 +1649,12 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                   ),
                 );
               }),
-            ],
-          ),
-        ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           color: Colors.white,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,runSpacing: 8,
             children: [
               OutlinedButton(
                 onPressed: currentIndex > 0 ? () => _goTo(currentIndex, currentIndex - 1) : null,
@@ -1662,6 +1678,9 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                 ),
             ],
           ),
+        ),
+            ],
+          )),
         ),
       ],
     );
