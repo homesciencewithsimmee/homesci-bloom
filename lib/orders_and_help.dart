@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'account_storage.dart';
-import 'ai_doubt_service.dart';
+import 'payment_validation.dart';
 import 'animations.dart';
 import 'auth_and_batch_screens.dart';
 import 'remote_app_config.dart';
@@ -33,7 +33,8 @@ class OrderRecord {
     required this.status,
   });
 
-  bool get isVerified => status == 'unlocked';
+  // Local records are not proof of payment or a current entitlement.
+  bool get isVerified => false;
 
   String get formattedReceipt =>
       '=== ORDER BILL RECEIPT ===\n'
@@ -44,7 +45,7 @@ class OrderRecord {
       'UPI Ref/UTR: ${utrNumber.isEmpty ? "Not provided" : utrNumber}\n'
       'Student: $studentEmail\n'
       'Date: $dateTime\n'
-      'Status: ${isVerified ? "Verified & Unlocked" : "Payment Submitted (Verification Pending)"}';
+      'Status: Local record only — payment not verified';
 
   Map<String, dynamic> toJson() => {
         'orderId': orderId,
@@ -120,7 +121,7 @@ class PurchaseSuccessScreen extends StatefulWidget {
 }
 
 class _PurchaseSuccessScreenState extends State<PurchaseSuccessScreen> {
-  bool _celebrate = true;
+  bool _celebrate = false;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +135,7 @@ class _PurchaseSuccessScreenState extends State<PurchaseSuccessScreen> {
           appBar: AppBar(
             backgroundColor: cfg.primaryColor,
             foregroundColor: Colors.white,
-            title: Text(hi ? 'ऑर्डर सफल 🎉' : 'Order Confirmed 🎉'),
+            title: Text(hi ? 'ऑर्डर विवरण' : 'Order details'),
           ),
           body: SafeArea(
             top: false,
@@ -159,7 +160,7 @@ class _PurchaseSuccessScreenState extends State<PurchaseSuccessScreen> {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  hi ? 'बधाई हो! 🎉' : 'Congratulations! 🎉',
+                  hi ? 'ऑर्डर विवरण' : 'Order record',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 25,
@@ -174,8 +175,8 @@ class _PurchaseSuccessScreenState extends State<PurchaseSuccessScreen> {
                           ? 'आपका प्रीमियम पैक अनलॉक हो गया है! अब पढ़ाई शुरू करें ✨'
                           : 'Your Premium Pack is unlocked and ready to study ✨')
                       : (hi
-                          ? 'आपका ऑर्डर और बिल सेव हो गया है! सिम्मी मैम सत्यापन के बाद पैक तुरंत अनलॉक कर देंगी 🌸'
-                          : 'Your order bill has been generated! Simmee Ma\'am will verify your UPI payment and unlock your pack shortly 🌸'),
+                          ? 'यह स्थानीय रिकॉर्ड है। भुगतान की पुष्टि नहीं हुई है।'
+                          : 'This is a local record, not a verified payment receipt.'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13.5,
@@ -200,7 +201,7 @@ class _PurchaseSuccessScreenState extends State<PurchaseSuccessScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              hi ? '🧾 ऑर्डर बिल / रसीद' : '🧾 Official Order Bill',
+                              hi ? '🧾 ऑर्डर बिल / रसीद' : '🧾 Local Order Record',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 15,
@@ -221,7 +222,7 @@ class _PurchaseSuccessScreenState extends State<PurchaseSuccessScreen> {
                               child: Text(
                                 widget.isUnlockedNow
                                     ? 'PAID & ACTIVE ✓'
-                                    : 'SUBMITTED ⏳',
+                                    : 'UNVERIFIED',
                                 style: TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.bold,
@@ -236,7 +237,7 @@ class _PurchaseSuccessScreenState extends State<PurchaseSuccessScreen> {
                         const Divider(height: 22),
                         _billRow('Order ID', o.orderId),
                         _billRow('Pack', o.packTitle),
-                        _billRow('Amount Paid', '₹${o.amountInr} (UPI)'),
+                        _billRow('Recorded amount', '₹${o.amountInr} (UPI)'),
                         if (o.utrNumber.isNotEmpty)
                           _billRow('UPI Ref / UTR', o.utrNumber),
                         _billRow('Student Gmail', o.studentEmail),
@@ -417,7 +418,7 @@ class _MyOrdersHistoryTabState extends State<MyOrdersHistoryTab> {
         itemCount: _orders.length,
         itemBuilder: (_, i) {
           final o = _orders[i];
-          final unlocked = o.isVerified || widget.isUnlockedChecker(o.productId);
+          final unlocked = widget.isUnlockedChecker(o.productId);
           return Card(
             margin: const EdgeInsets.only(bottom: 12),
             child: Padding(
@@ -448,7 +449,7 @@ class _MyOrdersHistoryTabState extends State<MyOrdersHistoryTab> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          unlocked ? 'UNLOCKED ✓' : 'VERIFYING ⏳',
+                          unlocked ? 'UNLOCKED ✓' : 'UNVERIFIED',
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.bold,
@@ -534,48 +535,14 @@ class _PaymentCustomerHelpTabState extends State<PaymentCustomerHelpTab> {
 
   Future<void> _submitTicket(bool hi) async {
     final utr = _utrCtrl.text.trim();
-    final msg = _msgCtrl.text.trim();
-    if (utr.isEmpty && msg.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            hi
-                ? 'कृपया UTR नंबर या अपनी समस्या लिखें।'
-                : 'Please enter your UTR number or describe your payment issue.',
-          ),
-        ),
-      );
+    if (utr.isNotEmpty && !isValidPaymentReference(utr)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Enter a valid 12-digit UPI reference.')));
       return;
     }
-    setState(() => _sending = true);
-    final url = ConfigScope.of(context).doubtApiUrl;
-    final email = SessionScope.of(context).userGmail ?? 'student@gmail.com';
-    final ok = await AiDoubtApi.submitToTeacher(
-      url: url,
-      studentEmail: email,
-      topic: '💳 PAYMENT HELP: $_issueType',
-      question: 'UTR/Ref: ${utr.isEmpty ? "N/A" : utr} | Details: $msg',
-      aiAnswer: 'Customer Payment Support Ticket',
-    );
-    if (!mounted) return;
-    setState(() => _sending = false);
-    if (ok) {
-      _utrCtrl.clear();
-      _msgCtrl.clear();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            hi
-                ? 'आपकी भुगतान सहायता टिकट भेज दी गई है! सिम्मी मैम शीघ्र सहायता करेंगी 🌸'
-                : 'Payment Help Ticket submitted! Simmee Ma\'am will resolve it shortly 🌸',
-          ),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not send right now. Check internet.')),
-      );
-    }
+    // Payment details must never be sent to the unauthenticated doubt endpoint.
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Secure payment support is not configured. Contact the educator through your established support channel.')));
   }
 
   @override
@@ -679,19 +646,19 @@ class _PaymentCustomerHelpTabState extends State<PaymentCustomerHelpTab> {
           hi ? 'पैसे कट गए लेकिन पैक अनलॉक नहीं हुआ?' : 'Money deducted, but pack did not unlock?',
           hi
               ? 'बिल्कुल चिंता न करें! अपने GPay / PhonePe से 12-अंकों का UTR नंबर ऊपर फॉर्म में डालकर भेजें। सत्यापन के बाद आपका पैक तुरंत अनलॉक कर दिया जाएगा।'
-              : 'Do not worry! Copy the 12-digit UPI Ref/UTR number from GPay/PhonePe and submit it in the form above. Your pack will be verified and unlocked quickly.',
+              : 'Do not worry! Keep your payment reference and contact the educator through your established support channel. Do not pay again.',
         ),
         _faqCard(
           hi ? 'नया फ़ोन लेने पर क्या मेरा पैक सुरक्षित रहेगा?' : 'Will my paid pack work on a new phone?',
           hi
               ? 'हाँ! बस अपने उसी रजिस्टर्ड Gmail से लॉगिन करें और आपका खरीदा हुआ पैक अपने आप अनलॉक हो जाएगा।'
-              : 'Yes! Simply sign in with the same registered Gmail address on your new phone and your unlocked pack restores automatically.',
+              : 'Account-based restoration requires secure server verification and is not available yet.',
         ),
         _faqCard(
           hi ? 'दो बार पैसे कट गए (Duplicate Payment)?' : 'Charged twice (Duplicate Payment)?',
           hi
               ? 'ऊपर "Duplicate Payment Refund" चुनकर दोनों UTR नंबर भेजें—अतिरिक्त राशि की जांच कर रिफंड प्रक्रिया की जाएगी।'
-              : 'Select "Duplicate Payment Refund" above and share both UTR numbers. We will verify and assist with refunding the duplicate charge.',
+              : 'Keep both references and contact the educator through a verified support channel. Do not submit another payment.',
         ),
       ],
     );

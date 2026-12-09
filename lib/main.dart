@@ -173,6 +173,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       ConfigScope.controllerOf(context).syncFromCloud();
       AppScope.of(context).syncFromCloud();
+      BillingScope.of(context).refreshAccountEntitlements();
       BillingScope.of(context).syncPacksFromCloud();
     }
   }

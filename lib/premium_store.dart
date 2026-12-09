@@ -2,9 +2,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'ai_doubt_service.dart';
+import 'payment_validation.dart';
 import 'animations.dart';
 import 'app_strings_and_notifications.dart';
 import 'auth_and_batch_screens.dart';
@@ -155,10 +154,11 @@ const List<SpecialTestPack> defaultSpecialPacks = [
 ];
 
 class PremiumBillingController extends ChangeNotifier {
-  static const String educatorUpiId = 'simmee@upi';
+  static const String educatorUpiId = '';
   static const String educatorPayeeName = 'Home Science with Simmee';
 
   List<SpecialTestPack> _packs = List.of(defaultSpecialPacks);
+  int _catalogGeneration = 0;
   final Set<String> _unlockedProductIds = {};
 
   List<SpecialTestPack> get packs => _packs;
@@ -183,6 +183,7 @@ class PremiumBillingController extends ChangeNotifier {
   }
 
   Future<void> syncPacksFromCloud() async {
+    final generation = ++_catalogGeneration;
     final url = StudyAppController.remoteContentUrl;
     if (url.isEmpty) return;
     try {
@@ -197,57 +198,46 @@ class PremiumBillingController extends ChangeNotifier {
       final rawPacks = decoded['specialPacks'] as List?;
       if (rawPacks == null) return;
 
-      final cloudMap = <String, Map<String, dynamic>>{};
+      // Public JSON is catalogue metadata only. Never load protected content
+      // from a public repository. The private service will supply paid content.
+      final defaults = {for (final pack in defaultSpecialPacks) pack.productId: pack};
+      final catalog = <String, SpecialTestPack>{};
       for (final item in rawPacks) {
-        if (item is Map<String, dynamic> && item['productId'] != null) {
-          cloudMap[item['productId']] = item;
-        }
-      }
-
-      _packs = _packs.map((p) {
-        final cloud = cloudMap[p.productId];
-        if (cloud == null) return p;
-        return p.copyWithCloud(
-          guides: (cloud['htmlModules'] as List? ?? [])
-              .map((h) => InteractiveGuideModule.fromJson(h))
-              .toList(),
-          pdfs: (cloud['pdfs'] as List? ?? [])
-              .map((d) => PdfResource.fromJson(d))
-              .toList(),
-          exclusiveMocks: (cloud['exclusiveMocks'] as List? ?? [])
-              .map((q) => QuizQuestion.fromJson(q))
-              .toList(),
+        if (item is! Map<String, dynamic>) continue;
+        final id = item['productId'];
+        if (id is! String || !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(id)) continue;
+        final existing = defaults[id];
+        final title = item['title'];
+        final price = item['priceAmount'];
+        if (existing == null && (title is! String || title.trim().isEmpty ||
+            price is! int || price <= 0)) continue;
+        catalog[id] = SpecialTestPack(
+          productId: id,
+          title: title is String && title.trim().isNotEmpty ? title.trim() : existing!.title,
+          subtitle: item['subtitle'] is String ? item['subtitle'] as String : existing?.subtitle ?? '',
+          priceAmount: price is int && price > 0 ? price : existing!.priceAmount,
+          badge: existing?.badge,
+          accentColor: existing?.accentColor ?? const Color(0xFFC2185B),
+          highlights: const [],
+          guides: const [],
+          pdfs: const [],
+          exclusiveMocks: const [],
         );
-      }).toList();
+      }
+      if (generation != _catalogGeneration) return;
+      _packs = catalog.values.toList();
       notifyListeners();
     } catch (_) {}
   }
 
-  Future<bool> launchUpiPayment(SpecialTestPack pack) async {
-    if (!securePurchasesAvailable) return false;
-    final prefs = await SharedPreferences.getInstance();
-    String liveUpi = educatorUpiId;
-    try {
-      final rawCfg = prefs.getString('simmee_cached_app_config_v1');
-      if (rawCfg != null) {
-        final u = (jsonDecode(rawCfg)['upiId'] ?? '').toString().trim();
-        if (u.isNotEmpty) liveUpi = u;
-      }
-    } catch (_) {}
+  // The legacy payment launcher must not accept a public, unverified UPI ID.
+  Future<bool> launchUpiPayment(SpecialTestPack pack) async => false;
 
-    final upiUri = Uri(
-      scheme: 'upi',
-      host: 'pay',
-      queryParameters: {
-        'pa': liveUpi,
-        'pn': educatorPayeeName,
-        'tn': pack.title,
-        'am': pack.priceAmount.toString(),
-        'cu': 'INR',
-      },
-    );
-    return launchUrl(upiUri, mode: LaunchMode.externalApplication);
+  Future<void> refreshAccountEntitlements() async {
+    // Until an authenticated backend is available, do not retain any grants.
+    resetAccount();
   }
+
 }
 
 class BillingScope extends InheritedNotifier<PremiumBillingController> {
@@ -295,120 +285,11 @@ class _SpecialTestSeriesStoreScreenState
   }
 
   Future<void> _startBuyFlow(SpecialTestPack pack, bool hi) async {
-    final billing = BillingScope.of(context);
-    if (!billing.securePurchasesAvailable) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
-        hi ? 'सुरक्षित भुगतान सत्यापन तैयार होने तक खरीदारी बंद है।'
-           : 'Purchases are temporarily paused until secure payment verification is available.',
-      )));
-      return;
-    }
-    final opened = await billing.launchUpiPayment(pack);
-    if (!mounted) return;
-    if (!opened) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            hi
-                ? 'कोई UPI ऐप नहीं मिला (GPay / PhonePe / Paytm इंस्टॉल करें)।'
-                : 'No UPI app found (install GPay, PhonePe, or Paytm).',
-          ),
-        ),
-      );
-      return;
-    }
-    _showPaymentConfirmDialog(pack, hi);
-  }
-
-  void _showPaymentConfirmDialog(SpecialTestPack pack, bool hi) {
-    final utrCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: Text(hi ? 'भुगतान की पुष्टि करें 🧾' : 'Confirm Payment & Get Bill 🧾'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              hi
-                  ? '${pack.title} (${pack.priceLabel}) का भुगतान पूरा होने के बाद अपना 12-अंकों का UPI UTR नंबर डालें:'
-                  : 'After paying ${pack.priceLabel} for ${pack.title}, enter your 12-digit UPI Ref / UTR number for instant verification:',
-              style: const TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: utrCtrl,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: hi ? 'UPI Ref / UTR नंबर' : 'UPI Ref / UTR Number',
-                hintText: 'e.g., 634218904512',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(hi ? 'रद्द करें' : 'Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: pack.accentColor),
-            onPressed: () async {
-              final utr = utrCtrl.text.trim();
-              final session = SessionScope.of(context);
-              final accountId = session.accountId;
-              final email = session.userGmail;
-              if (accountId == null || email == null) return;
-              final order = OrderRecord(
-                orderId:
-                    '#SIM-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
-                productId: pack.productId,
-                packTitle: pack.title,
-                amountInr: pack.priceAmount,
-                utrNumber: utr,
-                dateTime: OrderHistoryStore.nowFormatted(),
-                studentEmail: email,
-                status: 'submitted',
-              );
-              await OrderHistoryStore.saveOrder(accountId, order);
-              if (!mounted || !ctx.mounted || SessionScope.of(context).accountId != accountId) return;
-
-              // Notify Simmee Ma'am's live inbox with Order ID & UTR!
-              final apiUrl = ConfigScope.of(context).doubtApiUrl;
-              if (apiUrl.isNotEmpty) {
-                AiDoubtApi.submitToTeacher(
-                  url: apiUrl,
-                  studentEmail: email,
-                  topic: '🧾 NEW ORDER: ${pack.title} (${pack.priceLabel})',
-                  question:
-                      'Order: ${order.orderId} | UTR: ${utr.isEmpty ? "Not entered" : utr} | Pack ID: ${pack.productId}',
-                  aiAnswer: 'Verify UPI & unlock in Students tab',
-                );
-              }
-
-              if (!ctx.mounted) return;
-              Navigator.pop(ctx);
-              Navigator.push(
-                context,
-                FloralPageRoute(
-                  page: PurchaseSuccessScreen(
-                    order: order,
-                    isUnlockedNow:
-                        BillingScope.of(context).isPackUnlocked(pack.productId),
-                  ),
-                ),
-              );
-            },
-            child: Text(hi ? 'पुष्टि करें 🎉' : 'Confirm & Get Bill 🎉'),
-          ),
-        ],
-      ),
-    );
+    // No secure order endpoint exists yet. Do not open a payment app or collect UTRs.
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+      hi ? 'सुरक्षित भुगतान सत्यापन तैयार होने तक खरीदारी बंद है।'
+         : 'Purchases are paused until secure payment verification is available.',
+    )));
   }
 
   @override
@@ -476,6 +357,10 @@ class _SpecialTestSeriesStoreScreenState
                     ),
                   ),
                   const SizedBox(height: 14),
+                  if (!billing.securePurchasesAvailable)
+                    const Padding(padding: EdgeInsets.all(12), child: Text('Premium purchases are temporarily unavailable. Do not send payment.')),
+                  if (billing.packs.isEmpty)
+                    const Padding(padding: EdgeInsets.all(12), child: Text('No premium packs are currently available.')),
                   ...billing.packs.asMap().entries.map((entry) {
                     final pack = entry.value;
                     final unlocked = billing.isPackUnlocked(pack.productId);
@@ -584,7 +469,7 @@ class _SpecialTestSeriesStoreScreenState
                                         ),
                                         onPressed: () => _startBuyFlow(pack, hi),
                                         child: Text(
-                                          AppStrings.t('buy', hi),
+                                          hi ? 'अभी उपलब्ध नहीं' : 'Currently unavailable',
                                           style: const TextStyle(
                                             fontSize: 15.5,
                                             fontWeight: FontWeight.bold,
@@ -634,6 +519,10 @@ class UnlockedPackScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final billing = BillingScope.of(context);
+    if (!SessionScope.of(context).isLoggedIn ||
+        !billing.isPackUnlocked(pack.productId)) {
+      return const Scaffold(body: Center(child: Text('Premium access is unavailable.')));
+    }
     final isCombo = pack.productId == 'homesci_complete_jrf_combo';
     final allGuides = isCombo
         ? billing.packs.expand((p) => p.guides).toList()
@@ -688,6 +577,7 @@ class UnlockedPackScreen extends StatelessWidget {
                                 FloralPageRoute(
                                   page: InteractiveGuideReaderScreen(
                                     module: mod,
+                                    productId: pack.productId,
                                     accentColor: pack.accentColor,
                                   ),
                                 ),
@@ -716,10 +606,22 @@ class UnlockedPackScreen extends StatelessWidget {
                             title: Text(pdf.title),
                             subtitle: Text(pdf.subtitle),
                             trailing: FilledButton(
-                              onPressed: () => launchUrl(
-                                Uri.parse(pdf.pdfUrl),
-                                mode: LaunchMode.externalApplication,
-                              ),
+                              onPressed: () async {
+                                if (!BillingScope.of(ctx).isPackUnlocked(pack.productId)) return;
+                                // No approved private PDF host has been configured yet.
+                                final uri = validatedPdfUri(pdf.pdfUrl, const <String>{});
+                                bool opened = false;
+                                if (uri != null) {
+                                  try {
+                                    opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                  } catch (_) {}
+                                }
+                                if (!opened && ctx.mounted) {
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    const SnackBar(content: Text('PDF cannot be opened. Contact support.')),
+                                  );
+                                }
+                              },
                               child: const Text('Open'),
                             ),
                           ),
@@ -736,15 +638,21 @@ class UnlockedPackScreen extends StatelessWidget {
 
 class InteractiveGuideReaderScreen extends StatelessWidget {
   final InteractiveGuideModule module;
+  final String productId;
   final Color accentColor;
   const InteractiveGuideReaderScreen({
     super.key,
     required this.module,
+    required this.productId,
     required this.accentColor,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (!SessionScope.of(context).isLoggedIn ||
+        !BillingScope.of(context).isPackUnlocked(productId)) {
+      return const Scaffold(body: Center(child: Text('Premium access is unavailable.')));
+    }
     return Scaffold(
       appBar: AppBar(
         backgroundColor: accentColor,

@@ -106,7 +106,7 @@ class EnhancedSettingsScreen extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(hi ? 'खाता और डेटा हटाएं?' : 'Delete this account's local data?'),
+        title: Text(hi ? 'खाता और डेटा हटाएं?' : "Delete this account's local data?"),
         content: Text(
           hi
               ? 'इस खाते का स्थानीय डेटा हटेगा और आप साइन आउट होंगे। सर्वर का डेटा हटाने के लिए सहायता से संपर्क करें।'

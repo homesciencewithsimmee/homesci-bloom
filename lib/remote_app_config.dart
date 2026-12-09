@@ -99,7 +99,7 @@ class RemoteAppConfig {
     this.tabPracticeHi = 'अभ्यास',
     this.tabSeriesEn = 'Test Series',
     this.tabSeriesHi = 'टेस्ट सीरीज़',
-    this.upiId = 'simmee@upi',
+    this.upiId = '',
     this.doubtApiUrl = '',
     this.latestAppVersion = '6.2',
     this.updateUrl =
@@ -171,7 +171,7 @@ class RemoteAppConfig {
         tabPracticeHi: j['tabPracticeHi'] ?? 'अभ्यास',
         tabSeriesEn: j['tabSeriesEn'] ?? 'Test Series',
         tabSeriesHi: j['tabSeriesHi'] ?? 'टेस्ट सीरीज़',
-        upiId: j['upiId'] ?? 'simmee@upi',
+        upiId: j['upiId'] ?? '',
         doubtApiUrl: j['doubtApiUrl'] ?? '',
         latestAppVersion: (j['latestAppVersion'] ?? '6.2').toString(),
         updateUrl: (j['updateUrl'] ??
