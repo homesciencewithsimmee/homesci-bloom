@@ -4,6 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Development validation is deliberately isolated from installed production apps.
+val developmentBuild = System.getenv("SIMMEE_DEVELOPMENT_BUILD") == "true"
+
 android {
     namespace = "com.homescibloom.homesci_bloom_net"
     compileSdk = flutter.compileSdkVersion
@@ -17,6 +20,10 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.homescibloom.homesci_bloom_net"
+        if (developmentBuild) {
+            applicationIdSuffix = ".dev"
+        }
+        manifestPlaceholders["simmeeAppLabel"] = if (developmentBuild) "Simmee Student (Dev)" else "Home Science with Simmee"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

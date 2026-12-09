@@ -76,6 +76,30 @@ jobs:
           actual=$(keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android | sha256sum | cut -d' ' -f1)
           test "${#expected}" -eq 64 && test "$actual" = "$expected" || { echo "::error::Keystore does not match the existing APK certificate."; exit 1; }
 
+      - name: Restore dedicated student development key (trusted repair branch only)
+        id: development_signing
+        if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/study-buddy-build-blocker') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/study-buddy-build-blocker')
+        env:
+          DEV_KEYSTORE: ${{ secrets.STUDENT_DEV_KEYSTORE_BASE64 }}
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DEV_KEYSTORE" ]; then
+            echo "Development key not configured. Building an ephemeral validation APK; Google login is not ready."
+            echo "stable=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          umask 077
+          mkdir -p ~/.android
+          printf '%s' "$DEV_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+          actual=$(keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android | sha256sum | cut -d' ' -f1)
+          test "$actual" = "0c2744abc99698fbd118fa1a90156db89d862c4cffcddfbe74ad0b9b9bcfdcdb" || { echo "::error::Development signing certificate mismatch."; exit 1; }
+          if [[ ! "$GOOGLE_SERVER_CLIENT_ID" =~ ^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$ ]]; then
+            echo "::error::Configure GOOGLE_SERVER_CLIENT_ID before Google login testing."
+            exit 1
+          fi
+          echo "stable=true" >> "$GITHUB_OUTPUT"
+
       - name: Select version-controlled Android host
         run: |
           set -euo pipefail
@@ -102,6 +126,7 @@ jobs:
 
       - name: Build Release APK
         env:
+          SIMMEE_DEVELOPMENT_BUILD: ${{ github.ref != 'refs/heads/main' || github.event_name == 'pull_request' }}
           GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
         run: |
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
@@ -115,7 +140,14 @@ jobs:
         run: |
           set -euo pipefail
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          "$signer" verify --print-certs Home-Science-with-Simmee.apk | grep -E 'certificate SHA-(1|256) digest:'
+          certs=$("$signer" verify --print-certs Home-Science-with-Simmee.apk)
+          printf '%s\n' "$certs" | grep -E 'certificate SHA-(1|256) digest:'
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)
+          "$aapt" dump badging Home-Science-with-Simmee.apk | grep -F "package: name='com.homescibloom.homesci_bloom_net.dev'"
+          if [ "${{ steps.development_signing.outputs.stable }}" = "true" ]; then
+            actual=$(printf '%s\n' "$certs" | sed -n 's/^.*certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]' | sort -u)
+            test "$actual" = "0c2744abc99698fbd118fa1a90156db89d862c4cffcddfbe74ad0b9b9bcfdcdb" || { echo "::error::APK did not use the pinned development certificate."; exit 1; }
+          fi
 
       - name: Upload validation APK
         if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
@@ -132,7 +164,7 @@ jobs:
           set -euo pipefail
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           expected=$(printf '%s' "$EXPECTED_CERT" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
-          actual=$("$signer" verify --print-certs Home-Science-with-Simmee.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')
+          actual=$("$signer" verify --print-certs Home-Science-with-Simmee.apk | sed -n 's/^.*certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]' | sort -u)
           test "${#expected}" -eq 64 && test "$actual" = "$expected" || { echo "::error::Release APK signing certificate mismatch."; exit 1; }
 
       - name: Upload certificate-verified release candidate
