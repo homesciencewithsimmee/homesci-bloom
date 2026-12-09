@@ -10,11 +10,12 @@ import 'models_and_data.dart';
 import 'remote_app_config.dart';
 import 'syllabus_data.dart';
 import 'teacher_design_tabs.dart';
+import 'ai_doubt_service.dart';
+import 'growth_and_leaderboard.dart';
 
 const _owner = 'homesciencewithsimmee';
 const _repo = 'homesci-bloom';
 const _file = 'syllabus_content.json';
-const _rawUrl = 'https://raw.githubusercontent.com/$_owner/$_repo/main/$_file';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -257,11 +258,18 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     // Preserve unknown top-level/config keys and all existing rows, including
     // mock-only premium packs and intentionally empty fields.
     final original = _root['appConfig'] as Map? ?? {};
+    final originalSubs = {for (final row in (_root['subTopics'] as List? ?? [])) row['id']};
+    final originalPacks = {for (final row in (_root['specialPacks'] as List? ?? [])) row['productId']};
+    final subs = _subStore.values.where((d) => originalSubs.contains(d['id']) ||
+        ['videos', 'mockQuestions', 'pyqQuestions'].any((k) => (d[k] as List? ?? []).isNotEmpty) ||
+        ['notesHtml', 'notesHtmlHi'].any((k) => (d[k] ?? '').toString().trim().isNotEmpty));
+    final packs = _paidStore.values.where((p) => originalPacks.contains(p['productId']) ||
+        ['htmlModules', 'pdfs', 'exclusiveMocks'].any((k) => (p[k] as List? ?? []).isNotEmpty));
     return const JsonEncoder.withIndent('  ').convert({
       ..._root,
       'appConfig': {...original, ..._appConfig.toJson()},
-      'subTopics': _subStore.values.toList(),
-      'specialPacks': _paidStore.values.toList(),
+      'subTopics': subs.toList(),
+      'specialPacks': packs.toList(),
     });
   }
 
@@ -358,6 +366,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
         }
         _baseSha = sha;
         _baseBody = draft;
+        _root = decoded;
         await p.remove('teacher_draft_v2');
         _dirty = false;
         _msg('Reviewed update published. Previous version backed up.');
@@ -376,6 +385,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   void _tokenDialog() {
     // Never redisplay or persist the token. Reconnect after signing out.
     if (_busy) return;
+    for (final c in [_tokenCtrl, _vT, _vU, _nCtrl, _bulkCtrl, _pT, _pB, _pdfT, _pdfU]) { c.clear(); }
     setState(() {
       _ghToken = '';
       _authorized = false;
@@ -407,7 +417,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
         type: FileType.custom,
         allowedExtensions: ['html', 'htm', 'pdf', 'txt'],
       );
-      if (file == null || !mounted || _sub.id != topic || _bulkTarget != target || _bulkYear.text != year) return;
+      if (file == null || !mounted || !_authorized || _busy || _sub.id != topic || _bulkTarget != target || _bulkYear.text != year) return;
       setState(() => _busy = true);
       final bytes = await file.readAsBytes();
       if (!mounted || _sub.id != topic || _bulkTarget != target || _bulkYear.text != year) return;
@@ -459,6 +469,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   }
 
   Future<void> _pickHtmlForNotes() async {
+    final topic = _sub.id, hi = _noteHi;
     final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['html', 'htm', 'txt'],
@@ -466,6 +477,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     if (file == null) return;
     final bytes = await file.readAsBytes();
     final content = utf8.decode(bytes, allowMalformed: true);
+    if (!mounted || !_authorized || _busy || _sub.id != topic || _noteHi != hi) return;
     _nCtrl.text = content;
     _curSub()[_noteHi ? 'notesHtmlHi' : 'notesHtml'] = content;
     _saveLocal();
@@ -474,12 +486,14 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   }
 
   Future<void> _pickHtmlForPaid() async {
+    final pack = _packId;
     final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['html', 'htm', 'txt'],
     );
     if (file == null) return;
     final bytes = await file.readAsBytes();
+    if (!mounted || !_authorized || _busy || _packId != pack) return;
     _pB.text = utf8.decode(bytes, allowMalformed: true);
     if (_pT.text.trim().isEmpty) {
       _pT.text = file.name.replaceAll(RegExp(r'\.(html?|txt)$', caseSensitive: false), '');
@@ -567,7 +581,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     }
     final d = _curSub(), p = _curPack();
     return DefaultTabController(
-      length: 5,
+      length: 7,
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: const Color(0xFF880E4F),
@@ -597,6 +611,8 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
               Tab(text: '🎨 Design'),
               Tab(text: '➕ Custom Tabs'),
               Tab(text: '💎 Premium'),
+              Tab(text: '💬 Doubts'),
+              Tab(text: '👥 Students'),
             ],
           ),
         ),
@@ -807,6 +823,8 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                       ),
                     ],
                   ),
+                  TeacherLiveDoubtsTab(apiUrl: _appConfig.doubtApiUrl),
+                  TeacherStudentsTab(apiUrl: _appConfig.doubtApiUrl),
                 ],
               )),
             ),
