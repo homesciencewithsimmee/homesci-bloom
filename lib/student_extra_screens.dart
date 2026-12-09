@@ -273,7 +273,7 @@ class DailyQuizScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: cfg.secondaryColor,
         foregroundColor: Colors.white,
-        title: const Text('Daily 5-Question Sprint'),
+        title: Text('Daily ${math.min(5, allQs.length)}-Question Sprint'),
       ),
       body: SafeArea(
         top: false,
@@ -281,41 +281,42 @@ class DailyQuizScreen extends StatelessWidget {
           questions: allQs.take(5).toList(),
           accentColor: cfg.secondaryColor,
           title: 'Daily Mixed Home Science Sprint',
-          onHighScore: () => app.markDailyQuizDone(),
+          onCompleted: () => app.markDailyQuizDone(),
         ),
       ),
     );
   }
 }
 
-class GrandPaper2MockScreen extends StatelessWidget {
+class GrandPaper2MockScreen extends StatefulWidget {
   const GrandPaper2MockScreen({super.key});
-
+  @override
+  State<GrandPaper2MockScreen> createState() => _GrandPaper2MockScreenState();
+}
+class _GrandPaper2MockScreenState extends State<GrandPaper2MockScreen> {
+  List<QuizQuestion>? _snapshot;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_snapshot != null) return;
+    final unique = <String,QuizQuestion>{};
+    for (final q in AppScope.of(context).units.expand((u) => u.subTopics)
+        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions])) {
+      unique[q.id] = q;
+    }
+    final pool = unique.values.toList()..shuffle();
+    _snapshot = List.unmodifiable(pool.take(100));
+  }
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
     final cfg = ConfigScope.of(context);
-    final allQs = app.units
-        .expand((u) => u.subTopics)
-        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions])
-        .toList();
-    allQs.shuffle();
-
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: cfg.primaryColor,
-        foregroundColor: Colors.white,
-        title: const Text('Full Paper 2 Grand Mock'),
-      ),
-      body: SafeArea(
-        top: false,
-        child: PracticeMockTab(
-          questions: allQs.take(100).toList(),
-          accentColor: cfg.primaryColor,
-          title: 'UGC NET Paper 2 Grand Mock',
-        ),
-      ),
-    );
+    final questions = _snapshot ?? const <QuizQuestion>[];
+    final title = questions.length == 100 ? 'Paper 2 Grand Mock (100 questions)' :
+        'Mixed practice (${questions.length} available questions)';
+    return Scaffold(appBar: AppBar(backgroundColor: cfg.primaryColor,
+      foregroundColor: Colors.white, title: Text(title)),
+      body: SafeArea(top: false, child: PracticeMockTab(
+        questions: questions, accentColor: cfg.primaryColor, title: title)));
   }
 }
 
@@ -351,7 +352,7 @@ class PerformanceAnalyticsScreen extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  _StatPill(label: hi ? 'सटीकता' : 'Accuracy', value: '$accPct%'),
+                  _StatPill(label: hi ? 'सटीकता' : 'Accuracy', value: app.attempts.isEmpty ? '—' : '$accPct%'),
                   _StatPill(label: hi ? 'मॉक' : 'Mocks', value: '${app.attempts.length}'),
                   _StatPill(label: hi ? 'गति' : 'Speed', value: '${app.avgSecondsPerQuestion}s/Q'),
                 ],
@@ -373,6 +374,7 @@ class PerformanceAnalyticsScreen extends StatelessWidget {
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 8),
+                      Text(acc == null ? 'No test accuracy data • Topic completion' : 'Mock accuracy'),
                       SmoothProgressBar(value: acc ?? prog, color: u.color, height: 7),
                     ],
                   ),
@@ -430,7 +432,14 @@ class _PomodoroFocusScreenState extends State<PomodoroFocusScreen>
       duration: const Duration(seconds: 2),
       lowerBound: 0.96,
       upperBound: 1.03,
-    )..repeat(reverse: true);
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) { _pulseCtrl.stop(); _pulseCtrl.value = 1; }
+    else if (!_pulseCtrl.isAnimating) { _pulseCtrl.repeat(reverse: true); }
   }
 
   void _toggle() {

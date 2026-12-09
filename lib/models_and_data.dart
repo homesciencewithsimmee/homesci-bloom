@@ -528,6 +528,20 @@ class StudyAppController extends ChangeNotifier {
     }
   }
 
+  Future<void> recordMockResult(MockAttempt attempt, List<String> wrongIds) async {
+    final prefs = _accountPrefs;
+    if (_accountId == null || prefs == null) throw StateError('Account unavailable.');
+    final attemptKey = _attemptsKey, mistakeKey = _mistakesKey;
+    _attempts.insert(0, attempt);
+    _mistakeQuestionIds.addAll(wrongIds);
+    final attempts = jsonEncode(_attempts.map((a) => a.toJson()).toList());
+    final mistakes = _mistakeQuestionIds.toList();
+    notifyListeners();
+    final saved = await prefs.setString(attemptKey, attempts);
+    final savedMistakes = await prefs.setStringList(mistakeKey, mistakes);
+    if (!saved || !savedMistakes) throw StateError('Mock result could not be saved.');
+  }
+
   Future<void> recordAttempt(MockAttempt attempt) async {
     if (_accountId == null || _accountPrefs == null) return;
     _attempts.insert(0, attempt);

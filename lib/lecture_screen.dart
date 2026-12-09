@@ -7,6 +7,12 @@ import 'animations.dart';
 import 'app_strings_and_notifications.dart';
 import 'auth_and_batch_screens.dart';
 import 'models_and_data.dart';
+import 'mock_session.dart';
+import 'ai_doubt_service.dart';
+import 'remote_app_config.dart';
+import 'nta_exam_widgets.dart';
+import 'growth_and_leaderboard.dart';
+import 'responsive_layout.dart';
 
 class LecturePlayerScreen extends StatefulWidget {
   final SyllabusUnit unit;
@@ -28,29 +34,44 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   bool _celebrate = false;
   bool _hasVideoError = false;
   bool _isFullScreenStudy = false;
+  SubTopic? _latestTopic;
+  SubTopic get _topic => _latestTopic ?? widget.subTopic;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = AppScope.of(context).findSubTopicById(widget.subTopic.id)?.$2;
+    if (next == null || identical(next, _topic)) return;
+    final oldId = _activeVideoIndex < _topic.videos.length ? _topic.videos[_activeVideoIndex].youtubeVideoId : null;
+    _latestTopic = next;
+    final index = next.videos.indexWhere((v) => v.youtubeVideoId == oldId);
+    _activeVideoIndex = index < 0 ? 0 : index;
+    if (index < 0) {
+      _ytController?.close();
+      _ytController = null;
+      _hasVideoError = false;
+      if (_hasUploadedVideo(_activeVideoIndex)) _initController(next.videos[_activeVideoIndex].youtubeVideoId);
+    }
+  }
 
   bool _hasUploadedVideo(int index) {
-    if (widget.subTopic.videos.isEmpty ||
-        index >= widget.subTopic.videos.length) {
+    if (_topic.videos.isEmpty ||
+        index >= _topic.videos.length) {
       return false;
     }
-    final id = widget.subTopic.videos[index].youtubeVideoId.trim();
+    final id = _topic.videos[index].youtubeVideoId.trim();
     if (id.isEmpty) return false;
-    // Sample placeholder IDs on other topics show "Upcoming" until you upload your real YouTube video!
-    if (id == 'kKKM8Y-u7ds' || id == 'i7idZfS8t8w') {
-      return false;
-    }
-    return true;
+    return RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id);
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      AppScope.of(context).setLastSubTopic(widget.subTopic.id);
+      if (mounted) AppScope.of(context).setLastSubTopic(_topic.id);
     });
     if (_hasUploadedVideo(0)) {
-      _initController(widget.subTopic.videos.first.youtubeVideoId);
+      _initController(_topic.videos.first.youtubeVideoId);
     }
   }
 
@@ -72,12 +93,15 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
       _hasVideoError = false;
     });
     if (_hasUploadedVideo(index)) {
-      final id = widget.subTopic.videos[index].youtubeVideoId;
+      final id = _topic.videos[index].youtubeVideoId;
       if (_ytController == null) {
         _initController(id);
       } else {
         _ytController!.loadVideoById(videoId: id);
       }
+    } else {
+      _ytController?.close();
+      _ytController = null;
     }
   }
 
@@ -85,7 +109,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
     if (!_hasUploadedVideo(_activeVideoIndex)) return;
     setState(() => _hasVideoError = false);
     _ytController?.loadVideoById(
-      videoId: widget.subTopic.videos[_activeVideoIndex].youtubeVideoId,
+      videoId: _topic.videos[_activeVideoIndex].youtubeVideoId,
     );
   }
 
@@ -95,91 +119,13 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   }
 
   void _openAskDoubtSheet(bool hi) {
-    final doubtCtrl = TextEditingController();
-    final topicTag =
-        '${widget.unit.romanNumeral} • ${widget.subTopic.code} ${widget.subTopic.title}';
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          18,
-          20,
-          MediaQuery.of(ctx).viewInsets.bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              hi
-                  ? 'सिम्मी मैम से संदेह पूछें 🌸'
-                  : 'Ask Simmee Ma\'am a Doubt 🌸',
-              style: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF880E4F),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              topicTag,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: doubtCtrl,
-              maxLines: 3,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: hi
-                    ? 'अपना प्रश्न यहाँ स्पष्ट रूप से लिखें...'
-                    : 'Type your doubt about this lecture or note...',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: widget.unit.color,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                ),
-                onPressed: () {
-                  final text = doubtCtrl.text.trim();
-                  if (text.isEmpty) return;
-                  AppScope.of(context).addDoubt(topicTag, text);
-                  Clipboard.setData(
-                    ClipboardData(text: '[$topicTag] Doubt: $text'),
-                  );
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        hi
-                            ? 'संदेह सेव और कॉपी हो गया! मैम के ग्रुप में पेस्ट करें।'
-                            : 'Doubt saved & copied for Simmee Ma\'am!',
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.send_rounded, size: 18),
-                label: Text(hi ? 'संदेह भेजें' : 'Save & Copy Doubt'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    final email = SessionScope.of(context).userGmail;
+    if (email == null) return;
+    showModalBottomSheet(context: context, isScrollControlled: true,
+      builder: (_) => StudentAiDoubtSheet(
+        apiUrl: ConfigScope.of(context).doubtApiUrl, studentEmail: email,
+        topicTag: '${widget.unit.romanNumeral} • ${_topic.code} ${_topic.title}',
+        topicId: _topic.id, accentColor: widget.unit.color, isHindi: hi));
   }
 
   @override
@@ -192,21 +138,17 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final hi = SessionScope.of(context).isHindi;
-    final isDone = app.isCompleted(widget.subTopic.id);
-    final isSaved = app.isBookmarked(widget.subTopic.id);
+    final isDone = app.isCompleted(_topic.id);
+    final isSaved = app.isBookmarked(_topic.id);
     final hasVideo = _hasUploadedVideo(_activeVideoIndex);
-    final activeTitle = widget.subTopic.videos.isNotEmpty
-        ? widget.subTopic.videos[_activeVideoIndex].title
-        : widget.subTopic.titleFor(hi);
-
-    // Exact natural 16:9 height of FeminineVideoFrame so all 4 sides of border show cleanly & ads fit properly!
-    final screenW = MediaQuery.of(context).size.width;
-    final exactVideoFrameH = ((screenW - 32) * 9 / 16) + 54;
+    final activeTitle = _topic.videos.isNotEmpty
+        ? _topic.videos[_activeVideoIndex].title
+        : _topic.titleFor(hi);
 
     final Widget videoOrUpcoming = !hasVideo
         ? UpcomingLectureAnimation(
             isHindi: hi,
-            topicTitle: widget.subTopic.titleFor(hi),
+            topicTitle: _topic.titleFor(hi),
           )
         : (_hasVideoError
             ? Container(
@@ -246,14 +188,14 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${widget.unit.romanNumeral} • ${widget.subTopic.code}',
+                    '${widget.unit.romanNumeral} • ${_topic.code}',
                     style: const TextStyle(
                       fontSize: 11,
                       color: Colors.white70,
                     ),
                   ),
                   Text(
-                    widget.subTopic.titleFor(hi),
+                    _topic.titleFor(hi),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -281,32 +223,20 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                         ? Icons.bookmark_rounded
                         : Icons.bookmark_border_rounded,
                   ),
-                  onPressed: () => app.toggleBookmark(widget.subTopic.id),
+                  onPressed: () => app.toggleBookmark(_topic.id),
                 ),
               ],
             ),
-            body: Stack(
-              children: [
-                // 1. Video Player in complete 4-sided Rose-Gold Frame (stays alive when Full-Screen Study covers it!)
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: FeminineVideoFrame(
+            body: ResponsiveVideoStudyLayout(
+              isFullScreenStudy: _isFullScreenStudy,
+              videoFrame: FeminineVideoFrame(
                     player: videoOrUpcoming,
                     unitBadge:
-                        '${widget.unit.romanNumeral} • ${widget.subTopic.code}',
+                        '${widget.unit.romanNumeral} • ${_topic.code}',
                     accentColor: widget.unit.color,
                     onRetry: hasVideo ? _reloadCurrentVideo : null,
                   ),
-                ),
-
-                // 2. Study Content Panel (slides smoothly to 100% Full Screen while video keeps playing!)
-                AnimatedPadding(
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeOutCubic,
-                  padding: EdgeInsets.only(
-                    top: _isFullScreenStudy ? 0 : exactVideoFrameH,
-                  ),
-                  child: Material(
+              studyPanel: Material(
                     color: const Color(0xFFFDF7FA),
                     child: Column(
                       children: [
@@ -320,14 +250,14 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                             child: Row(
                               children: [
                                 if (hasVideo &&
-                                    widget.subTopic.videos.length > 1)
+                                    _topic.videos.length > 1)
                                   Expanded(
                                     child: SizedBox(
                                       height: 32,
                                       child: ListView.separated(
                                         scrollDirection: Axis.horizontal,
                                         itemCount:
-                                            widget.subTopic.videos.length,
+                                            _topic.videos.length,
                                         separatorBuilder: (_, __) =>
                                             const SizedBox(width: 6),
                                         itemBuilder: (_, idx) {
@@ -371,7 +301,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                                     if (!isDone) {
                                       setState(() => _celebrate = true);
                                     }
-                                    app.toggleComplete(widget.subTopic.id);
+                                    app.toggleComplete(_topic.id);
                                   },
                                   style: FilledButton.styleFrom(
                                     backgroundColor: isDone
@@ -425,24 +355,24 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                               TabBarView(
                                 children: [
                                   NotesTab(
-                                    notesEn: widget.subTopic.notesContent,
-                                    notesHi: widget.subTopic.notesContentHi ??
-                                        widget.subTopic.notesContent,
+                                    notesEn: _topic.notesContent,
+                                    notesHi: _topic.notesContentHi ??
+                                        _topic.notesContent,
                                     accentColor: widget.unit.color,
                                     isFullScreen: _isFullScreenStudy,
                                     onToggleFullScreen: _toggleFullScreenStudy,
                                   ),
                                   PyqTab(
-                                    questions: widget.subTopic.pyqQuestions,
+                                    questions: _topic.pyqQuestions,
                                     accentColor: widget.unit.color,
                                     isFullScreen: _isFullScreenStudy,
                                     onToggleFullScreen: _toggleFullScreenStudy,
                                   ),
                                   PracticeMockTab(
-                                    questions: widget.subTopic.mockQuestions,
+                                    questions: _topic.mockQuestions,
                                     accentColor: widget.unit.color,
                                     title:
-                                        '${widget.subTopic.code} Practice Mock',
+                                        '${_topic.code} Practice Mock',
                                     unitNumber: widget.unit.unitNumber,
                                     isFullScreen: _isFullScreenStudy,
                                     onToggleFullScreen: _toggleFullScreenStudy,
@@ -452,8 +382,8 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                                 ],
                               ),
                               // Bouncing Fishes & Cute Emojis inside Notes, PYQs & Mock!
-                              const Positioned.fill(
-                                child: CuteStudyBuddyOverlay(active: true),
+                              Positioned.fill(
+                                child: CuteStudyBuddyOverlay(active: ConfigScope.of(context).showBouncingEmojis),
                               ),
                             ],
                           ),
@@ -503,8 +433,6 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                       ],
                     ),
                   ),
-                ),
-              ],
             ),
           ),
 
@@ -1086,6 +1014,8 @@ class PracticeMockTab extends StatefulWidget {
   final bool? isFullScreen;
   final VoidCallback? onToggleFullScreen;
   final VoidCallback? onHighScore;
+  final VoidCallback? onCompleted;
+  final int secondsPerQuestion;
 
   const PracticeMockTab({
     super.key,
@@ -1096,18 +1026,26 @@ class PracticeMockTab extends StatefulWidget {
     this.isFullScreen,
     this.onToggleFullScreen,
     this.onHighScore,
-  });
+    this.onCompleted,
+    this.secondsPerQuestion = 72,
+  }) : assert(secondsPerQuestion > 0);
 
   @override
   State<PracticeMockTab> createState() => _PracticeMockTabState();
 }
 
 class _PracticeMockTabState extends State<PracticeMockTab>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   bool _started = false;
   bool _submitted = false;
   int _idx = 0;
   final Map<int, int> _answers = {};
+  final Set<int> _flagged = {};
+  List<QuizQuestion> _snapshot = const [];
+  List<QuizQuestion> get _questions => _started ? _snapshot : widget.questions;
+  MockClock? _clock;
+  bool _saving = false;
+  bool _saveFailed = false;
   Timer? _timer;
   final ValueNotifier<int> _secondsLeft = ValueNotifier<int>(180);
   bool? _localHi;
@@ -1116,58 +1054,85 @@ class _PracticeMockTabState extends State<PracticeMockTab>
   bool get wantKeepAlive => true;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _tick();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _clock?.stop();
     _timer?.cancel();
     _secondsLeft.dispose();
     super.dispose();
   }
 
   void _start() {
-    _secondsLeft.value = widget.questions.length * 60;
-    setState(() {
-      _started = true;
-      _submitted = false;
-      _idx = 0;
-      _answers.clear();
-    });
+    if (_saving || widget.questions.isEmpty) return;
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_secondsLeft.value <= 1) {
-        _submit();
-      } else {
-        _secondsLeft.value = _secondsLeft.value - 1;
-      }
+    _clock?.stop();
+    _snapshot = List<QuizQuestion>.unmodifiable(widget.questions);
+    _clock = MockClock(Duration(seconds: _snapshot.length * widget.secondsPerQuestion));
+    _secondsLeft.value = _clock!.remainingSeconds();
+    setState(() {
+      _started = true; _submitted = false; _idx = 0;
+      _answers.clear(); _flagged.clear(); _saveFailed = false;
     });
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
-  void _submit() {
+  void _tick() {
+    if (!mounted || !_started || _submitted || _clock == null) return;
+    _secondsLeft.value = _clock!.remainingSeconds();
+    if (_secondsLeft.value == 0) _submit();
+  }
+
+  Future<void> _confirmSubmit() async {
+    if (_submitted || _saving) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Submit mock test?'),
+      content: Text('${_answers.length} answered; ${_questions.length - _answers.length} unanswered.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Continue')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Submit')),
+      ],
+    ));
+    if (mounted && confirmed == true) await _submit();
+  }
+
+  Future<void> _submit() async {
+    if (!mounted || !_started || _submitted || _saving || _snapshot.isEmpty) return;
     _timer?.cancel();
+    final elapsed = _clock?.elapsedSeconds ?? 0;
+    _clock?.stop();
+    final score = MockScore.calculate(_snapshot.map((q) => q.correctIndex).toList(), _answers);
+    final wrongIds = <String>[
+      for (var i = 0; i < _snapshot.length; i++)
+        if (_answers.containsKey(i) && _answers[i] != _snapshot[i].correctIndex) _snapshot[i].id,
+    ];
     final app = AppScope.of(context);
-    int correct = 0;
-    for (int i = 0; i < widget.questions.length; i++) {
-      final q = widget.questions[i];
-      if (_answers[i] == q.correctIndex) {
-        correct++;
-      } else {
-        app.addMistake(q.id);
-      }
-    }
-    final elapsed = (widget.questions.length * 60) - _secondsLeft.value;
-    app.recordAttempt(
-      MockAttempt(
-        title: widget.title,
-        unitNumber: widget.unitNumber,
-        correct: correct,
-        total: widget.questions.length,
+    setState(() { _submitted = true; _saving = true; });
+    try {
+      await app.recordMockResult(MockAttempt(
+        title: widget.title, unitNumber: widget.unitNumber,
+        correct: score.correct, total: score.total,
         secondsTaken: elapsed < 1 ? 1 : elapsed,
         dateIso: DateTime.now().toIso8601String().substring(0, 10),
-      ),
-    );
-    if (widget.questions.isNotEmpty &&
-        (correct / widget.questions.length) >= 0.6) {
-      widget.onHighScore?.call();
+      ), wrongIds);
+      if (!mounted) return;
+      widget.onCompleted?.call();
+      if (score.correct / score.total >= 0.6) widget.onHighScore?.call();
+    } catch (_) {
+      if (mounted) setState(() => _saveFailed = true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    setState(() => _submitted = true);
   }
 
   String _fmt(int s) =>
@@ -1178,7 +1143,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
     super.build(context);
     final hi = _localHi ?? SessionScope.of(context).isHindi;
 
-    if (widget.questions.isEmpty) {
+    if (_questions.isEmpty) {
       return Center(
         child: Text(hi ? 'मॉक प्रश्न जल्द आ रहे हैं!' : 'Mock questions coming soon!'),
       );
@@ -1225,10 +1190,11 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                         const SizedBox(height: 6),
                         Text(
                           hi
-                              ? '${widget.questions.length} प्रश्न • ${widget.questions.length * 2} अंक'
-                              : '${widget.questions.length} Questions • ${widget.questions.length * 2} Marks',
+                              ? '${_questions.length} प्रश्न • ${_questions.length * 2} अंक'
+                              : '${_questions.length} Questions • ${_questions.length * 2} Marks',
                           style: TextStyle(color: Colors.grey.shade600),
                         ),
+                        Text('Time: ${_questions.length * widget.secondsPerQuestion ~/ 60}m ${_questions.length * widget.secondsPerQuestion % 60}s • +2 correct, 0 otherwise'),
                         const SizedBox(height: 18),
                         SizedBox(
                           width: double.infinity,
@@ -1257,10 +1223,10 @@ class _PracticeMockTabState extends State<PracticeMockTab>
 
     if (_submitted) {
       int correct = 0;
-      for (int i = 0; i < widget.questions.length; i++) {
-        if (_answers[i] == widget.questions[i].correctIndex) correct++;
+      for (int i = 0; i < _questions.length; i++) {
+        if (_answers[i] == _questions[i].correctIndex) correct++;
       }
-      final pct = ((correct / widget.questions.length) * 100).round();
+      final pct = ((correct / _questions.length) * 100).round();
 
       return Column(
         children: [
@@ -1286,7 +1252,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                   child: Column(
                     children: [
                       Text(
-                        '${correct * 2} / ${widget.questions.length * 2} ${hi ? "अंक" : "Marks"}',
+                        '${correct * 2} / ${_questions.length * 2} ${hi ? "अंक" : "Marks"}',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 28,
@@ -1294,21 +1260,25 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                         ),
                       ),
                       Text(
-                        '$correct / ${widget.questions.length} ($pct%)',
+                        '$correct / ${_questions.length} ($pct%)',
                         style: const TextStyle(color: Colors.white70),
                       ),
+                      Text('Correct: $correct • Wrong: ${_answers.length - correct} • Skipped: ${_questions.length - _answers.length}', style: const TextStyle(color: Colors.white)),
+                      if (_saveFailed) const Text('Could not save this attempt on device.', style: TextStyle(color: Colors.white)),
                       const SizedBox(height: 10),
                       ElevatedButton.icon(
-                        onPressed: _start,
+                        onPressed: _saving ? null : _start,
                         icon: const Icon(Icons.refresh_rounded),
                         label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),
                       ),
+                      ShareMockScoreButton(testTitle: widget.title, correct: correct, total: _questions.length, isHindi: hi),
+                      TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeaderboardScreen())), child: const Text('Leaderboard')),
                     ],
                   ),
                 ),
                 const SizedBox(height: 14),
-                ...List.generate(widget.questions.length, (i) {
-                  final q = widget.questions[i];
+                ...List.generate(_questions.length, (i) {
+                  final q = _questions[i];
                   final opts = q.optionsFor(hi);
                   final ok = _answers[i] == q.correctIndex;
                   return Card(
@@ -1321,8 +1291,8 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                           Row(
                             children: [
                               Icon(
-                                ok ? Icons.check_circle : Icons.cancel,
-                                color: ok ? Colors.green : Colors.red,
+                                !_answers.containsKey(i) ? Icons.remove_circle_outline : ok ? Icons.check_circle : Icons.cancel,
+                                color: !_answers.containsKey(i) ? Colors.grey : ok ? Colors.green : Colors.red,
                                 size: 19,
                               ),
                               const SizedBox(width: 6),
@@ -1367,7 +1337,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
       );
     }
 
-    final q = widget.questions[_idx];
+    final q = _questions[_idx];
     final opts = q.optionsFor(hi);
     final chosen = _answers[_idx];
 
@@ -1382,7 +1352,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
           trailing: ValueListenableBuilder<int>(
             valueListenable: _secondsLeft,
             builder: (_, sec, __) => Text(
-              'Q${_idx + 1}/${widget.questions.length}  ⏱ ${_fmt(sec)}',
+              'Q${_idx + 1}/${_questions.length}  ⏱ ${_fmt(sec)}',
               style: TextStyle(
                 color: widget.accentColor,
                 fontWeight: FontWeight.bold,
@@ -1395,6 +1365,12 @@ class _PracticeMockTabState extends State<PracticeMockTab>
           child: ListView(
             padding: const EdgeInsets.all(15),
             children: [
+              Wrap(spacing: 8, children: [
+                OutlinedButton.icon(onPressed: () => showNtaQuestionPalette(context: context, total: _questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) { if (mounted && !_submitted) setState(() => _idx = i); }), icon: const Icon(Icons.grid_view), label: const Text('Questions')),
+                OutlinedButton.icon(onPressed: () => setState(() { if (!_flagged.remove(_idx)) _flagged.add(_idx); }), icon: Icon(_flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag), label: const Text('Review')),
+                TextButton(onPressed: () => setState(() => _answers.remove(_idx)), child: const Text('Clear answer')),
+                TextButton(onPressed: _confirmSubmit, child: const Text('Submit test')),
+              ]),
               NtaQuestionHeader(q: q, accentColor: widget.accentColor, isHi: hi),
               const SizedBox(height: 14),
               ...List.generate(opts.length, (optIdx) {
@@ -1402,7 +1378,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: BloomScaleTap(
-                    onTap: () => setState(() => _answers[_idx] = optIdx),
+                    onTap: () { _tick(); if (!_submitted) setState(() => _answers[_idx] = optIdx); },
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -1454,7 +1430,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                 onPressed: _idx > 0 ? () => setState(() => _idx--) : null,
                 child: Text(hi ? 'पिछला' : 'Previous'),
               ),
-              if (_idx < widget.questions.length - 1)
+              if (_idx < _questions.length - 1)
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: widget.accentColor,
@@ -1467,7 +1443,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF2E7D32),
                   ),
-                  onPressed: _submit,
+                  onPressed: _confirmSubmit,
                   child: Text(hi ? 'सबमिट करें' : 'Submit'),
                 ),
             ],

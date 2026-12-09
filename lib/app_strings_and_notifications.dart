@@ -578,18 +578,28 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
   double _areaW = 360;
   double _areaH = 520;
   int _nextId = 1;
+  bool _motionAllowed = false;
+  bool get _enabled => widget.active && _motionAllowed;
 
   @override
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick);
-    if (widget.active) _activate();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final allowed = !MediaQuery.disableAnimationsOf(context) && TickerMode.of(context);
+    if (allowed == _motionAllowed) return;
+    _motionAllowed = allowed;
+    if (_enabled) { _activate(); } else { _deactivate(); }
   }
 
   @override
   void didUpdateWidget(covariant CuteStudyBuddyOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) {
+    if (_enabled && !oldWidget.active) {
       _activate();
     } else if (!widget.active && oldWidget.active) {
       _deactivate();
@@ -599,12 +609,12 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
   void _activate() {
     _deactivate();
     _initialSpawnTimer = Timer(const Duration(seconds: 2), () {
-      if (!mounted || !widget.active) return;
+      if (!mounted || !_enabled) return;
       _spawnBuddy();
       _spawnBuddy();
     });
     _spawnTimer = Timer.periodic(const Duration(minutes: 2), (_) {
-      if (mounted && widget.active && _buddies.length < 4) {
+      if (mounted && _enabled && _buddies.length < 4) {
         _spawnBuddy();
       }
     });
@@ -640,7 +650,7 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
   }
 
   void _onTick(Duration elapsed) {
-    if (!mounted || !widget.active) return;
+    if (!mounted || !_enabled) return;
     final dt = _lastElapsed == Duration.zero
         ? 0.016
         : ((elapsed - _lastElapsed).inMicroseconds / 1000000.0)
@@ -682,7 +692,7 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
   }
 
   void _popIntoPinkHearts(_BouncingBuddy buddy) {
-    if (!mounted || !widget.active) return;
+    if (!mounted || !_enabled) return;
     setState(() {
       if (_buddies.remove(buddy)) {
         _bursts.add(_HeartBurst(cx: buddy.x + 20, cy: buddy.y + 20));
@@ -699,7 +709,7 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.active) return const SizedBox.shrink();
+    if (!_enabled) return const SizedBox.shrink();
     return LayoutBuilder(
       builder: (context, constraints) {
         _areaW = constraints.maxWidth.isFinite
