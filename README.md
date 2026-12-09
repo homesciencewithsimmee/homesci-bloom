@@ -27,3 +27,9 @@ Main builds fail closed if the original key or expected certificate is missing. 
 ## Pending work
 
 Track Android host scaffolding, lockfile, removal of build-time source rewrites, verification of restored Android lint checks, authentication, payment authorization and cloud synchronization separately. A successful APK build is not proof of runtime security or correctness.
+
+## Student authentication and privacy migration
+
+Configure a Google OAuth Web client ID as the repository Actions variable GOOGLE_SERVER_CLIENT_ID. Register the Android package and matching signing SHA fingerprints in Google Cloud; configure the consent screen. For local builds pass --dart-define=GOOGLE_SERVER_CLIENT_ID=<your web client ID>. The app no longer accepts manually typed email or a stored email as login. A fresh Google sign-in is required after cold launch. Previous unscoped learning data is retained but not exposed or assigned to a new account, because ownership cannot be established. Existing local entitlements are not trusted; paid purchases and premium grants are temporarily blocked in this branch until verified backend authorization is implemented. Do not deploy this migration to paying students without a tested recovery and entitlement restoration plan.
+
+Server work remaining: verify Google ID tokens against expected audience, issuer, expiry and subject; derive identity from verified tokens rather than email in request bodies; authorize all private operations and entitlements; return authoritative grants including revocations; migrate protected content to private storage with server-enforced access; implement verified server-side deletion and document retention. Never send tokens to a URL supplied by public remote configuration. This repository does not contain the backend; no server fix is claimed.

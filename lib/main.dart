@@ -31,7 +31,10 @@ Future<void> main() async {
   final billingController = PremiumBillingController();
 
   await configController.load();
-  await appController.load();
+  sessionController.onAccountChanged = (accountId) async {
+    billingController.resetAccount();
+    await appController.setAccount(accountId);
+  };
   await sessionController.load();
   await billingController.init();
 
@@ -65,7 +68,9 @@ class HomeScienceWithSimmeeApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cfg = ConfigScope.of(context);
+    final accountId = SessionScope.of(context).accountId;
     return MaterialApp(
+      key: ValueKey(accountId),
       title: cfg.appNameEn,
       debugShowCheckedModeBanner: false,
       scrollBehavior: const FluentScrollBehavior(),

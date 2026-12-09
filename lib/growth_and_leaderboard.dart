@@ -45,15 +45,9 @@ class GrowthApi {
         'batch': batch,
       });
       if (data['ok'] == true) {
-        final packs = List<String>.from(data['unlockedPacks'] ?? []);
-        if (packs.isNotEmpty) {
-          final prefs = await SharedPreferences.getInstance();
-          final current =
-              (prefs.getStringList('bloom_unlocked_packs') ?? []).toSet();
-          current.addAll(packs);
-          await prefs.setStringList('bloom_unlocked_packs', current.toList());
-        }
-        return packs;
+        // Email-only responses are not proof of ownership or entitlement.
+        // Ignore these grants until a verified backend is implemented.
+        return [];
       }
     } catch (_) {}
     return [];

@@ -157,7 +157,6 @@ const List<SpecialTestPack> defaultSpecialPacks = [
 class PremiumBillingController extends ChangeNotifier {
   static const String educatorUpiId = 'simmee@upi';
   static const String educatorPayeeName = 'Home Science with Simmee';
-  static const _unlockedKey = 'bloom_unlocked_packs';
 
   List<SpecialTestPack> _packs = List.of(defaultSpecialPacks);
   final Set<String> _unlockedProductIds = {};
@@ -169,12 +168,17 @@ class PremiumBillingController extends ChangeNotifier {
     return _unlockedProductIds.contains(productId);
   }
 
-  Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    _unlockedProductIds
-      ..clear()
-      ..addAll(prefs.getStringList(_unlockedKey) ?? []);
+  // Fail closed until a backend validates Google identity and entitlements.
+  // Do not trust local preferences or email-only cloud responses.
+  bool get securePurchasesAvailable => false;
+
+  void resetAccount() {
+    _unlockedProductIds.clear();
     notifyListeners();
+  }
+
+  Future<void> init() async {
+    resetAccount();
     syncPacksFromCloud();
   }
 
@@ -220,6 +224,7 @@ class PremiumBillingController extends ChangeNotifier {
   }
 
   Future<bool> launchUpiPayment(SpecialTestPack pack) async {
+    if (!securePurchasesAvailable) return false;
     final prefs = await SharedPreferences.getInstance();
     String liveUpi = educatorUpiId;
     try {
@@ -291,6 +296,13 @@ class _SpecialTestSeriesStoreScreenState
 
   Future<void> _startBuyFlow(SpecialTestPack pack, bool hi) async {
     final billing = BillingScope.of(context);
+    if (!billing.securePurchasesAvailable) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        hi ? 'सुरक्षित भुगतान सत्यापन तैयार होने तक खरीदारी बंद है।'
+           : 'Purchases are temporarily paused until secure payment verification is available.',
+      )));
+      return;
+    }
     final opened = await billing.launchUpiPayment(pack);
     if (!mounted) return;
     if (!opened) {
@@ -348,8 +360,10 @@ class _SpecialTestSeriesStoreScreenState
             style: FilledButton.styleFrom(backgroundColor: pack.accentColor),
             onPressed: () async {
               final utr = utrCtrl.text.trim();
-              final email =
-                  SessionScope.of(context).userGmail ?? 'student@gmail.com';
+              final session = SessionScope.of(context);
+              final accountId = session.accountId;
+              final email = session.userGmail;
+              if (accountId == null || email == null) return;
               final order = OrderRecord(
                 orderId:
                     '#SIM-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
@@ -361,7 +375,8 @@ class _SpecialTestSeriesStoreScreenState
                 studentEmail: email,
                 status: 'submitted',
               );
-              await OrderHistoryStore.saveOrder(order);
+              await OrderHistoryStore.saveOrder(accountId, order);
+              if (!mounted || !ctx.mounted || SessionScope.of(context).accountId != accountId) return;
 
               // Notify Simmee Ma'am's live inbox with Order ID & UTR!
               final apiUrl = ConfigScope.of(context).doubtApiUrl;

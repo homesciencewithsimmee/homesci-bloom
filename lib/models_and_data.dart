@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'syllabus_data.dart';
+import 'account_storage.dart';
 
 Map<String, dynamic> _decodeJsonInBackground(String body) {
   return jsonDecode(body) as Map<String, dynamic>;
@@ -271,15 +272,19 @@ class StudentDoubt {
 class StudyAppController extends ChangeNotifier {
   static const String remoteContentUrl = '';
 
-  static const _completedKey = 'bloom_completed';
-  static const _bookmarkedKey = 'bloom_bookmarked';
-  static const _mistakesKey = 'bloom_mistakes';
-  static const _streakKey = 'bloom_streak';
-  static const _lastDateKey = 'bloom_last_date';
-  static const _attemptsKey = 'bloom_mock_attempts';
-  static const _lastSubKey = 'bloom_last_subtopic';
-  static const _dailyDoneKey = 'bloom_daily_done_date';
-  static const _doubtsKey = 'bloom_student_doubts';
+  String get _completedKey => accountStorageKey(_accountId!, 'bloom_completed');
+  String get _bookmarkedKey => accountStorageKey(_accountId!, 'bloom_bookmarked');
+  String get _mistakesKey => accountStorageKey(_accountId!, 'bloom_mistakes');
+  String get _streakKey => accountStorageKey(_accountId!, 'bloom_streak');
+  String get _lastDateKey => accountStorageKey(_accountId!, 'bloom_last_date');
+  String get _attemptsKey => accountStorageKey(_accountId!, 'bloom_mock_attempts');
+  String get _lastSubKey => accountStorageKey(_accountId!, 'bloom_last_subtopic');
+  String get _dailyDoneKey => accountStorageKey(_accountId!, 'bloom_daily_done_date');
+  String get _doubtsKey => accountStorageKey(_accountId!, 'bloom_student_doubts');
+
+  String? _accountId;
+  SharedPreferences? _accountPrefs;
+  int _accountGeneration = 0;
 
   List<SyllabusUnit> _units = List.of(actualHomeScienceUnits);
   final Set<String> _completedIds = {};
@@ -306,8 +311,23 @@ class StudyAppController extends ChangeNotifier {
     return _dailyQuizDoneDate == today;
   }
 
-  Future<void> load() async {
+  Future<void> setAccount(String? id) async {
+    final generation = ++_accountGeneration;
+    _accountId = id;
+    _accountPrefs = null;
+    _completedIds.clear();
+    _bookmarkedIds.clear();
+    _mistakeQuestionIds.clear();
+    _attempts.clear();
+    _doubts.clear();
+    _lastSubTopicId = null;
+    _dailyQuizDoneDate = null;
+    _streakDays = 1;
+    notifyListeners();
+    if (id == null) return;
     final prefs = await SharedPreferences.getInstance();
+    if (generation != _accountGeneration) return;
+    _accountPrefs = prefs;
     _completedIds
       ..clear()
       ..addAll(prefs.getStringList(_completedKey) ?? []);
@@ -320,28 +340,17 @@ class StudyAppController extends ChangeNotifier {
     _lastSubTopicId = prefs.getString(_lastSubKey);
     _dailyQuizDoneDate = prefs.getString(_dailyDoneKey);
 
-    final rawAttempts = prefs.getString(_attemptsKey);
-    if (rawAttempts != null) {
-      final list = jsonDecode(rawAttempts) as List;
-      _attempts
-        ..clear()
-        ..addAll(list.map((e) => MockAttempt.fromJson(e)));
-    }
-
-    final rawDoubts = prefs.getString(_doubtsKey);
-    if (rawDoubts != null) {
-      final list = jsonDecode(rawDoubts) as List;
-      _doubts
-        ..clear()
-        ..addAll(list.map((e) => StudentDoubt.fromJson(e)));
-    }
+    _attempts.addAll(decodeAccountRows<MockAttempt>(
+        prefs.getString(_attemptsKey), MockAttempt.fromJson));
+    _doubts.addAll(decodeAccountRows<StudentDoubt>(
+        prefs.getString(_doubtsKey), StudentDoubt.fromJson));
 
     final today = DateTime.now().toIso8601String().substring(0, 10);
     final lastDate = prefs.getString(_lastDateKey);
     int savedStreak = prefs.getInt(_streakKey) ?? 1;
-    if (lastDate != null && lastDate != today) {
-      final diff =
-          DateTime.parse(today).difference(DateTime.parse(lastDate)).inDays;
+    final parsedLastDate = lastDate == null ? null : DateTime.tryParse(lastDate);
+    if (parsedLastDate != null && lastDate != today) {
+      final diff = DateTime.parse(today).difference(parsedLastDate).inDays;
       if (diff == 1) {
         savedStreak += 1;
       } else if (diff > 1) {
@@ -349,8 +358,11 @@ class StudyAppController extends ChangeNotifier {
       }
     }
     _streakDays = savedStreak;
-    await prefs.setInt(_streakKey, _streakDays);
-    await prefs.setString(_lastDateKey, today);
+    final streakKey = _streakKey;
+    final lastDateKey = _lastDateKey;
+    await prefs.setInt(streakKey, _streakDays);
+    await prefs.setString(lastDateKey, today);
+    if (generation != _accountGeneration) return;
     notifyListeners();
   }
 
@@ -403,54 +415,60 @@ class StudyAppController extends ChangeNotifier {
   bool isBookmarked(String id) => _bookmarkedIds.contains(id);
 
   Future<void> setLastSubTopic(String subTopicId) async {
+    if (_accountId == null || _accountPrefs == null) return;
     _lastSubTopicId = subTopicId;
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = _accountPrefs!;
     await prefs.setString(_lastSubKey, subTopicId);
   }
 
   Future<void> toggleComplete(String id) async {
+    if (_accountId == null || _accountPrefs == null) return;
     if (_completedIds.contains(id)) {
       _completedIds.remove(id);
     } else {
       _completedIds.add(id);
     }
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = _accountPrefs!;
     await prefs.setStringList(_completedKey, _completedIds.toList());
   }
 
   Future<void> toggleBookmark(String id) async {
+    if (_accountId == null || _accountPrefs == null) return;
     if (_bookmarkedIds.contains(id)) {
       _bookmarkedIds.remove(id);
     } else {
       _bookmarkedIds.add(id);
     }
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = _accountPrefs!;
     await prefs.setStringList(_bookmarkedKey, _bookmarkedIds.toList());
   }
 
   Future<void> addMistake(String questionId) async {
+    if (_accountId == null || _accountPrefs == null) return;
     if (_mistakeQuestionIds.add(questionId)) {
       notifyListeners();
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = _accountPrefs!;
       await prefs.setStringList(_mistakesKey, _mistakeQuestionIds.toList());
     }
   }
 
   Future<void> removeMistake(String questionId) async {
+    if (_accountId == null || _accountPrefs == null) return;
     if (_mistakeQuestionIds.remove(questionId)) {
       notifyListeners();
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = _accountPrefs!;
       await prefs.setStringList(_mistakesKey, _mistakeQuestionIds.toList());
     }
   }
 
   Future<void> recordAttempt(MockAttempt attempt) async {
+    if (_accountId == null || _accountPrefs == null) return;
     _attempts.insert(0, attempt);
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = _accountPrefs!;
     await prefs.setString(
       _attemptsKey,
       jsonEncode(_attempts.map((a) => a.toJson()).toList()),
@@ -458,21 +476,23 @@ class StudyAppController extends ChangeNotifier {
   }
 
   Future<void> markDailyQuizDone() async {
+    if (_accountId == null || _accountPrefs == null) return;
     final today = DateTime.now().toIso8601String().substring(0, 10);
     _dailyQuizDoneDate = today;
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = _accountPrefs!;
     await prefs.setString(_dailyDoneKey, today);
   }
 
   Future<void> addDoubt(String topicTag, String text) async {
+    if (_accountId == null || _accountPrefs == null) return;
     final today = DateTime.now().toIso8601String().substring(0, 10);
     _doubts.insert(
       0,
       StudentDoubt(topicTag: topicTag, questionText: text, date: today),
     );
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = _accountPrefs!;
     await prefs.setString(
       _doubtsKey,
       jsonEncode(_doubts.map((d) => d.toJson()).toList()),
@@ -480,9 +500,10 @@ class StudyAppController extends ChangeNotifier {
   }
 
   Future<void> removeDoubt(int index) async {
+    if (_accountId == null || _accountPrefs == null) return;
     _doubts.removeAt(index);
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = _accountPrefs!;
     await prefs.setString(
       _doubtsKey,
       jsonEncode(_doubts.map((d) => d.toJson()).toList()),

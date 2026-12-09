@@ -208,10 +208,12 @@ jobs:
             !android/**/build/**
 
       - name: Build Release APK
+        env:
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
         run: |
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
-          flutter build apk --release --build-name=6.2.${{ github.run_number }} --build-number=${{ github.run_number }}
+          flutter build apk --release --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" --build-name=6.2.${{ github.run_number }} --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk
 
       - name: Upload validation APK

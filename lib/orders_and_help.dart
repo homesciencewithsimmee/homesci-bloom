@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'account_storage.dart';
 import 'ai_doubt_service.dart';
 import 'animations.dart';
 import 'auth_and_batch_screens.dart';
@@ -71,9 +72,9 @@ class OrderRecord {
 class OrderHistoryStore {
   static const _key = 'simmee_order_history_v1';
 
-  static Future<List<OrderRecord>> loadOrders() async {
+  static Future<List<OrderRecord>> loadOrders(String accountId) async {
     final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_key);
+    final raw = p.getString(accountStorageKey(accountId, _key));
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List;
@@ -85,11 +86,11 @@ class OrderHistoryStore {
     }
   }
 
-  static Future<void> saveOrder(OrderRecord order) async {
-    final orders = await loadOrders();
+  static Future<void> saveOrder(String accountId, OrderRecord order) async {
+    final orders = await loadOrders(accountId);
     orders.insert(0, order);
     final p = await SharedPreferences.getInstance();
-    await p.setString(_key, jsonEncode(orders.map((e) => e.toJson()).toList()));
+    await p.setString(accountStorageKey(accountId, _key), jsonEncode(orders.map((e) => e.toJson()).toList()));
   }
 
   static String nowFormatted() {
@@ -347,14 +348,26 @@ class _MyOrdersHistoryTabState extends State<MyOrdersHistoryTab> {
   bool _loading = true;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final id = SessionScope.of(context).accountId;
+    if (_loadedFor != id) {
+      _loadedFor = id;
+      _orders = [];
+      _loading = true;
+      _load();
+    } else if (id == null) {
+      _loading = false;
+    }
   }
 
+  String? _loadedFor;
+
   Future<void> _load() async {
-    final list = await OrderHistoryStore.loadOrders();
-    if (mounted) {
+    final id = SessionScope.of(context).accountId;
+    final list = id == null ? <OrderRecord>[] :
+        await OrderHistoryStore.loadOrders(id);
+    if (mounted && SessionScope.of(context).accountId == id) {
       setState(() {
         _orders = list;
         _loading = false;
