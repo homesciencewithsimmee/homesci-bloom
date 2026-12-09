@@ -260,10 +260,9 @@ class DailyQuizScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final cfg = ConfigScope.of(context);
-    final allQs = app.units
+    final allQs = uniquePracticeQuestions(app.units
         .expand((u) => u.subTopics)
-        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions])
-        .toList();
+        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions]));
     final seed = int.parse(
       DateTime.now().toIso8601String().substring(0, 10).replaceAll('-', ''),
     );
@@ -300,10 +299,9 @@ class _GrandPaper2MockScreenState extends State<GrandPaper2MockScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_questions != null) return;
-    final allQs = AppScope.of(context).units
+    final allQs = uniquePracticeQuestions(AppScope.of(context).units
         .expand((u) => u.subTopics)
-        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions])
-        .toList()..shuffle();
+        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions]))..shuffle();
     _questions = List<QuizQuestion>.unmodifiable(allQs.take(100));
   }
 

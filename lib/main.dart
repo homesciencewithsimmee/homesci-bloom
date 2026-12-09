@@ -1136,7 +1136,7 @@ class PracticeHubScreen extends StatelessWidget {
                     ),
                     ...app.units.map((u) {
                       final count =
-                          u.subTopics.expand((s) => s.mockQuestions).length;
+                          uniquePracticeQuestions(u.subTopics.expand((s) => s.mockQuestions)).length;
                       return Card(
                         margin: const EdgeInsets.only(bottom: 10),
                         child: ListTile(
@@ -1150,7 +1150,7 @@ class PracticeHubScreen extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
-                          subtitle: Text('$count Questions'),
+                          subtitle: Text(hi ? '$count प्रश्न' : '$count Questions'),
                           trailing: FilledButton(
                             style: FilledButton.styleFrom(backgroundColor: u.color),
                             onPressed: () => Navigator.push(
@@ -1167,10 +1167,9 @@ class PracticeHubScreen extends StatelessWidget {
                   ],
                 ),
                 PyqTab(
-                  questions: app.units
+                  questions: uniquePracticeQuestions(app.units
                       .expand((u) => u.subTopics)
-                      .expand((s) => s.pyqQuestions)
-                      .toList(),
+                      .expand((s) => s.pyqQuestions)),
                   accentColor: cfg.primaryColor,
                 ),
               ],

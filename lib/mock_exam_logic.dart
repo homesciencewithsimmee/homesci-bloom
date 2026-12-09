@@ -29,3 +29,10 @@ PracticeResult scorePractice(List<int> keys, Map<int, int> answers) {
   }
   return PracticeResult(correct, incorrect, skipped);
 }
+
+// Reject stale callbacks (e.g. a double tap dispatched for an old question)
+// and navigation beyond the attempt snapshot.
+int practiceMoveIndex(int current, int expected, int target, int total) {
+  if (current != expected || target < 0 || target >= total) return current;
+  return target;
+}

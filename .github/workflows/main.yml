@@ -68,31 +68,7 @@ jobs:
           import re
           live_url = "https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json"
 
-          # 1. models_and_data.dart
-          md = open("lib/models_and_data.dart", encoding="utf-8").read().replace("\r\n", "\n")
-          md = md.replace("static const String remoteContentUrl = '';", f"static const String remoteContentUrl = '{live_url}';")
-          old_f = "      final res =\n          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {"
-          new_f = "      final freshUrl = '$url?v=${DateTime.now().millisecondsSinceEpoch}';\n      final res = await http.get(Uri.parse(freshUrl), headers: const {'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {\n        final prefs = await SharedPreferences.getInstance();\n        await prefs.setString('bloom_cached_cloud_json', res.body);"
-          if old_f in md: md = md.replace(old_f, new_f, 1)
-          old_l = "    await prefs.setString(_lastDateKey, today);"
-          new_l = """    await prefs.setString(_lastDateKey, today);
-              final cachedJson = prefs.getString('bloom_cached_cloud_json');
-              if (cachedJson != null && cachedJson.isNotEmpty) {
-                try {
-                  final decoded = await compute(_decodeJsonInBackground, cachedJson);
-                  final updated = <String, SubTopic>{};
-                  for (final item in (decoded['subTopics'] as List? ?? [])) {
-                    final st = SubTopic.fromJson(item);
-                    updated[st.id] = st;
-                  }
-                  if (updated.isNotEmpty) {
-                    _units = _units.map((u) => SyllabusUnit(unitNumber: u.unitNumber, romanNumeral: u.romanNumeral, title: u.title, titleHi: u.titleHi, shortTitle: u.shortTitle, icon: u.icon, color: u.color, subTopics: u.subTopics.map((s) => updated[s.id] ?? s).toList())).toList();
-                  }
-                } catch (_) {}
-              }"""
-          if "bloom_cached_cloud_json" not in md and old_l in md: md = md.replace(old_l, new_l, 1)
-          open("lib/models_and_data.dart", "w", encoding="utf-8").write(md)
-
+          # Public question loading is now implemented directly in models_and_data.dart.
           # 2. lecture_screen.dart: AI Bot + NTA Palette + Share/Report + Smart 5-Star Rate + Responsive Layout!
           ls = open("lib/lecture_screen.dart", encoding="utf-8").read().replace("\r\n", "\n")
           if "StudentAiDoubtSheet(" not in ls:

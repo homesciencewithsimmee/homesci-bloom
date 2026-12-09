@@ -1,5 +1,14 @@
 import 'package:flutter/material.dart';
 import 'models_and_data.dart';
+import 'practice_seed_rows.dart';
+
+final _starterQuestions = parsePracticeSeeds();
+List<QuizQuestion> _starterFor(String id) => _starterQuestions.where((q) => q.topicId == id).map((q) => QuizQuestion(
+  id: q.id, question: q.question, questionHi: q.questionHi,
+  options: q.options, optionsHi: q.optionsHi, correctIndex: q.correctIndex,
+  explanation: 'Correct answer: ${q.options[q.correctIndex]}.',
+  explanationHi: 'सही उत्तर: ${q.optionsHi[q.correctIndex]}।',
+)).toList();
 
 String _enNotes(String code, String title, String desc) => '''
   <div style="background:#FFF0F5; border-left:4px solid #C2185B; padding:12px; border-radius:10px; margin-bottom:14px;">
@@ -41,7 +50,6 @@ SubTopic _sub({
   String? notesEn,
   String? notesHi,
   List<QuizQuestion>? mocks,
-  List<QuizQuestion>? pyqs,
 }) {
   return SubTopic(
     id: id,
@@ -64,53 +72,9 @@ SubTopic _sub({
         ],
     notesContent: notesEn ?? _enNotes(code, title, desc),
     notesContentHi: notesHi ?? _hiNotes(code, titleHi, desc),
-    mockQuestions: mocks ??
-        [
-          QuizQuestion(
-            id: '${id}_m1',
-            type: QuestionType.assertionReason,
-            question: 'Read the following statements regarding "$title":',
-            questionHi: '"$titleHi" के संदर्भ में निम्नलिखित कथन पढ़ें:',
-            assertion:
-                'Thorough preparation of $title strengthens conceptual accuracy in Home Science Paper II.',
-            assertionHi:
-                '$titleHi की गहन तैयारी गृह विज्ञान पेपर II में सटीकता बढ़ाती है।',
-            reason:
-                'UGC NET tests both theoretical depth and applied understanding across all syllabus units.',
-            reasonHi:
-                'UGC NET सभी यूनिट्स में सैद्धांतिक और व्यावहारिक समझ दोनों की जांच करता है।',
-            options: const [
-              'Both (A) and (R) are true and (R) is the correct explanation of (A)',
-              'Both (A) and (R) are true but (R) is NOT the correct explanation of (A)',
-              '(A) is true but (R) is false',
-              '(A) is false but (R) is true',
-            ],
-            optionsHi: const [
-              '(A) और (R) दोनों सत्य हैं तथा (R), (A) की सही व्याख्या है',
-              '(A) और (R) दोनों सत्य हैं परंतु (R), (A) की सही व्याख्या नहीं है',
-              '(A) सत्य है परंतु (R) असत्य है',
-              '(A) असत्य है परंतु (R) सत्य है',
-            ],
-            correctIndex: 0,
-            explanation: 'Both statements accurately reflect the Home Science Paper II exam pattern.',
-            explanationHi: 'दोनों कथन गृह विज्ञान पेपर II परीक्षा पैटर्न के अनुरूप हैं।',
-          ),
-        ],
-    pyqQuestions: pyqs ??
-        [
-          QuizQuestion(
-            id: '${id}_p1',
-            yearTag: 'UGC NET PYQ',
-            type: QuestionType.mcq,
-            question: 'Which topic covers: "$desc"?',
-            questionHi: '"$desc" किस टॉपिक के अंतर्गत पढ़ाया जाता है?',
-            options: [title, 'Unrelated General Topic', 'None of the above', 'Only Practical Lab'],
-            optionsHi: [titleHi, 'असंबंधित सामान्य विषय', 'उपरोक्त में से कोई नहीं', 'केवल प्रैक्टिकल लैब'],
-            correctIndex: 0,
-            explanation: 'This forms the core syllabus coverage of $code $title.',
-            explanationHi: 'यह $code $titleHi के मुख्य पाठ्यक्रम का हिस्सा है।',
-          ),
-        ],
+    mockQuestions: [...?mocks, ..._starterFor(id)],
+    // No original practice items may be presented as official past papers.
+    pyqQuestions: const [],
   );
 }
 
@@ -192,20 +156,7 @@ final List<SyllabusUnit> actualHomeScienceUnits = [
             explanationHi: 'अनाज ऊर्जा, दालें वनस्पति प्रोटीन, दूध कैल्शियम और फल-सब्जियाँ सुरक्षात्मक विटामिन-खनिज प्रदान करते हैं।',
           ),
         ],
-        pyqs: const [
-          QuizQuestion(
-            id: 'u1_s1_p1',
-            yearTag: 'UGC NET PYQ',
-            type: QuestionType.mcq,
-            question: 'Which food group is primarily classified as "Protective Foods" in a balanced diet?',
-            questionHi: 'संतुलित आहार में किस खाद्य समूह को मुख्य रूप से "सुरक्षात्मक भोजन" कहा जाता है?',
-            options: ['Cereals & Sugar', 'Fats & Oils', 'Fruits & Vegetables', 'Pure Starch'],
-            optionsHi: ['अनाज और शर्करा', 'वसा और तेल', 'फल और सब्जियाँ', 'शुद्ध स्टार्च'],
-            correctIndex: 2,
-            explanation: 'Fruits and vegetables are rich in vitamins, minerals, and antioxidants that protect against deficiency diseases.',
-            explanationHi: 'फल और सब्जियाँ विटामिन, खनिज और एंटीऑक्सीडेंट से भरपूर होते हैं जो रोगों से रक्षा करते हैं।',
-          ),
-        ],
+
       ),
       _sub(id: 'u1_s2', code: '1.2', title: 'Food Preparation', titleHi: 'भोजन बनाना (Food Preparation)', desc: 'Cooking methods (boiling, frying, steaming, etc.), food safety, handling and hygiene.'),
       _sub(id: 'u1_s3', code: '1.3', title: 'Food Preservation', titleHi: 'खाद्य संरक्षण (Food Preservation)', desc: 'Methods like refrigeration, freezing, canning, pickling, drying, and using preservatives.'),

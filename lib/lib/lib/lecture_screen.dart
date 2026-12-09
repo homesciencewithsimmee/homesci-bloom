@@ -456,8 +456,13 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                                 ],
                               ),
                               // Bouncing Fishes & Cute Emojis inside Notes, PYQs & Mock!
-                              const Positioned.fill(
-                                child: CuteStudyBuddyOverlay(active: true),
+                              Positioned.fill(
+                                child: Builder(builder: (context) {
+                                  final tabs = DefaultTabController.of(context);
+                                  return AnimatedBuilder(animation: tabs, builder: (_, __) =>
+                                    IgnorePointer(child: CuteStudyBuddyOverlay(
+                                      active: tabs.index != 2 && ConfigScope.of(context).showBouncingEmojis)));
+                                }),
                               ),
                             ],
                           ),
@@ -1127,9 +1132,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
   String _saveStatus = '';
   bool? _localHi;
 
-  List<QuizQuestion> get _questions => _started ? _snapshot :
-    widget.questions.where((q) => q.options.length >= 2 &&
-      q.correctIndex >= 0 && q.correctIndex < q.options.length).toList();
+  List<QuizQuestion> get _questions => _started ? _snapshot : uniquePracticeQuestions(widget.questions);
 
   bool get _sameAccount => _owner != null && PilotBackend.email == _owner &&
     _study?.accountGeneration == _ownerGeneration && _study?.canRecordPractice == true;
@@ -1161,8 +1164,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
     if (_started && !_submitted) return;
     final app = AppScope.of(context);
     final owner = PilotBackend.email;
-    final questions = widget.questions.where((q) => q.options.length >= 2 &&
-      q.correctIndex >= 0 && q.correctIndex < q.options.length).toList();
+    final questions = uniquePracticeQuestions(widget.questions);
     if (owner == null || !app.canRecordPractice || questions.isEmpty) return;
     final random = Random.secure();
     _timer?.cancel();
@@ -1210,6 +1212,12 @@ class _PracticeMockTabState extends State<PracticeMockTab>
   bool _canEdit() {
     _tick();
     return mounted && _started && !_submitted && _sameAccount;
+  }
+
+  void _goTo(int expected, int target) {
+    if (!_canEdit()) return;
+    final next = practiceMoveIndex(_idx, expected, target, _snapshot.length);
+    if (next != _idx) setState(() => _idx = next);
   }
 
   Future<void> _confirmSubmit() async {
@@ -1365,6 +1373,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                         ),
                         const SizedBox(height: 8),
                         Text(hi ? 'समय: ${_questions.length} मिनट • सही +2, गलत या छोड़ा 0' : '${_questions.length} minutes • +2 correct, 0 wrong or skipped. Local practice.'),
+                        if (_questions.any((q) => q.id.contains('_practice_v1_'))) Padding(padding: const EdgeInsets.only(top: 8), child: Text(hi ? 'अभ्यास प्रश्न — आधिकारिक PYQ नहीं' : 'Starter practice questions — not official PYQs.')),
                         const SizedBox(height: 18),
                         SizedBox(
                           width: double.infinity,
@@ -1508,9 +1517,10 @@ class _PracticeMockTabState extends State<PracticeMockTab>
       );
     }
 
-    final q = _questions[_idx];
+    final currentIndex = _idx;
+    final q = _questions[currentIndex];
     final opts = q.optionsFor(hi);
-    final chosen = _answers[_idx];
+    final chosen = _answers[currentIndex];
 
     return Column(
       children: [
@@ -1523,7 +1533,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
           trailing: ValueListenableBuilder<int>(
             valueListenable: _secondsLeft,
             builder: (_, sec, __) => Text(
-              'Q${_idx + 1}/${_questions.length}  ⏱ ${_fmt(sec)}',
+              '⏱ ${_fmt(sec)}',
               style: TextStyle(
                 color: widget.accentColor,
                 fontWeight: FontWeight.bold,
@@ -1532,24 +1542,40 @@ class _PracticeMockTabState extends State<PracticeMockTab>
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(hi ? 'प्रश्न ${currentIndex + 1} / ${_questions.length}' : 'Question ${currentIndex + 1} of ${_questions.length}',
+              key: const ValueKey('practice-question-position'),
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: widget.accentColor)),
+            const SizedBox(height: 4),
+            LinearProgressIndicator(value: (currentIndex + 1) / _questions.length, color: widget.accentColor),
+            const SizedBox(height: 4),
+            Text(hi ? 'उत्तर दिए: ${_answers.length} • शेष: ${_questions.length - _answers.length}' :
+              'Answered: ${_answers.length} • Unanswered: ${_questions.length - _answers.length}'),
+          ]),
+        ),
         Expanded(
           child: ListView(
+            key: ValueKey('practice-question-${_attemptId}-$currentIndex'),
             padding: const EdgeInsets.all(15),
             children: [
               Wrap(spacing: 6, children: [
-                TextButton.icon(onPressed: () { if (_canEdit()) showNtaQuestionPalette(context: context, total: _questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) { if (_canEdit()) setState(() => _idx = i); }); }, icon: const Icon(Icons.grid_view_rounded), label: Text(hi ? 'प्रश्न' : 'Questions')),
+                TextButton.icon(onPressed: () { if (_canEdit()) showNtaQuestionPalette(context: context, total: _questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) => _goTo(currentIndex, i)); }, icon: const Icon(Icons.grid_view_rounded), label: Text(hi ? 'प्रश्न' : 'Questions')),
                 TextButton.icon(onPressed: () { if (_canEdit()) setState(() { if (!_flagged.add(_idx)) _flagged.remove(_idx); }); }, icon: Icon(_flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag), label: Text(hi ? 'रिव्यू' : 'Review')),
-                TextButton(onPressed: chosen == null ? null : () { if (_canEdit()) setState(() => _answers.remove(_idx)); }, child: Text(hi ? 'उत्तर हटाएं' : 'Clear answer')),
+                TextButton(onPressed: chosen == null ? null : () { if (_canEdit() && _idx == currentIndex) setState(() => _answers.remove(currentIndex)); }, child: Text(hi ? 'उत्तर हटाएं' : 'Clear answer')),
+                TextButton(onPressed: _confirmSubmit, child: Text(hi ? 'टेस्ट सबमिट' : 'Submit test')),
               ]),
-              Text('${_answers.length}/${_questions.length} ${hi ? "उत्तर दिए" : "answered"}'),
-              NtaQuestionHeader(q: q, accentColor: widget.accentColor, isHi: hi),
+              NtaQuestionHeader(key: ValueKey(q.id), q: q, accentColor: widget.accentColor, isHi: hi),
               const SizedBox(height: 14),
               ...List.generate(opts.length, (optIdx) {
                 final selected = chosen == optIdx;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: BloomScaleTap(
-                    onTap: () { if (_canEdit()) setState(() => _answers[_idx] = optIdx); },
+                  child: InkWell(
+                    key: ValueKey('practice-answer-$currentIndex-$optIdx'),
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () { if (_canEdit() && _idx == currentIndex) setState(() => _answers[currentIndex] = optIdx); },
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -1598,16 +1624,16 @@ class _PracticeMockTabState extends State<PracticeMockTab>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               OutlinedButton(
-                onPressed: _idx > 0 ? () { if (_canEdit()) setState(() => _idx--); } : null,
+                onPressed: currentIndex > 0 ? () => _goTo(currentIndex, currentIndex - 1) : null,
                 child: Text(hi ? 'पिछला' : 'Previous'),
               ),
-              if (_idx < _questions.length - 1)
+              if (currentIndex < _questions.length - 1)
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: widget.accentColor,
                   ),
-                  onPressed: () { if (_canEdit()) setState(() => _idx++); },
-                  child: Text(hi ? 'अगला' : 'Save & Next'),
+                  onPressed: () => _goTo(currentIndex, currentIndex + 1),
+                  child: Text(chosen == null ? (hi ? 'छोड़ें और आगे' : 'Skip & Next') : (hi ? 'सहेजें और आगे' : 'Save & Next')),
                 )
               else
                 FilledButton(
@@ -1631,7 +1657,7 @@ class StandaloneUnitMockScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final questions = unit.subTopics.expand((s) => s.mockQuestions).toList();
+    final questions = uniquePracticeQuestions(unit.subTopics.expand((s) => s.mockQuestions));
     return Scaffold(
       appBar: AppBar(
         backgroundColor: unit.color,

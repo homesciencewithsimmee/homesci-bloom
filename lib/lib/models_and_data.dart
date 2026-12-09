@@ -119,12 +119,60 @@ class QuizQuestion {
       optionsHi: j['optionsHi'] != null
           ? List<String>.from(j['optionsHi'])
           : null,
-      correctIndex: j['correctIndex'] ?? 0,
+      correctIndex: j['correctIndex'] is int ? j['correctIndex'] as int : -1,
       explanation: j['explanation'] ?? '',
       explanationHi: j['explanationHi'],
       yearTag: j['yearTag'],
     );
   }
+}
+
+String _normalizedQuestionText(String s) =>
+    s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+bool isUsablePracticeQuestion(QuizQuestion q) {
+  final prompt = _normalizedQuestionText(q.question);
+  final assertion = _normalizedQuestionText(q.assertion ?? '');
+  // Known legacy generated scaffolding and the exact test entry in live JSON.
+  if (prompt.isEmpty || prompt == 'hey there raj' ||
+      prompt.startsWith('which topic covers:') ||
+      (prompt.startsWith('read the following statements regarding') &&
+       assertion.startsWith('thorough preparation of'))) return false;
+  if (q.options.length < 2 || q.correctIndex < 0 ||
+      q.correctIndex >= q.options.length ||
+      q.options.any((s) => s.trim().isEmpty) ||
+      q.options.map(_normalizedQuestionText).toSet().length != q.options.length) return false;
+  if (q.matchRows?.any((r) => r.isEmpty) == true ||
+      q.matchRowsHi?.any((r) => r.isEmpty) == true) return false;
+  return true;
+}
+
+List<QuizQuestion> uniquePracticeQuestions(Iterable<QuizQuestion> input) {
+  final ids = <String>{}, prompts = <String>{};
+  final result = <QuizQuestion>[];
+  for (final q in input) {
+    if (!isUsablePracticeQuestion(q)) continue;
+    final fingerprint = _normalizedQuestionText([
+      q.question, q.assertion ?? '', q.reason ?? '',
+      ...?q.matchRows?.map((row) => row.join(' / ')),
+    ].join(' | '));
+    if (ids.contains(q.id) || prompts.contains(fingerprint)) continue;
+    ids.add(q.id);
+    prompts.add(fingerprint);
+    result.add(q);
+  }
+  return result;
+}
+
+List<QuizQuestion> _readQuestionList(dynamic raw) {
+  final out = <QuizQuestion>[];
+  if (raw is List) {
+    for (final item in raw) {
+      if (item is! Map) continue;
+      try { out.add(QuizQuestion.fromJson(Map<String, dynamic>.from(item))); } catch (_) {}
+    }
+  }
+  return uniquePracticeQuestions(out);
 }
 
 class SubTopic {
@@ -171,12 +219,8 @@ class SubTopic {
             .toList(),
         notesContent: j['notesHtml'] ?? j['notesContent'] ?? '<p>Notes coming soon.</p>',
         notesContentHi: j['notesHtmlHi'] ?? j['notesContentHi'],
-        mockQuestions: (j['mockQuestions'] as List? ?? [])
-            .map((q) => QuizQuestion.fromJson(q))
-            .toList(),
-        pyqQuestions: (j['pyqQuestions'] as List? ?? [])
-            .map((q) => QuizQuestion.fromJson(q))
-            .toList(),
+        mockQuestions: _readQuestionList(j['mockQuestions']),
+        pyqQuestions: _readQuestionList(j['pyqQuestions']),
       );
 }
 
@@ -281,7 +325,7 @@ class StudentDoubt {
 }
 
 class StudyAppController extends ChangeNotifier {
-  static const String remoteContentUrl = '';
+  static const String remoteContentUrl = 'https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json';
 
   static const _completedKey = 'bloom_completed';
   static const _bookmarkedKey = 'bloom_bookmarked';
@@ -341,11 +385,7 @@ class StudyAppController extends ChangeNotifier {
         try {
           final decoded = await compute(_decodeJsonInBackground, cached);
           if (generation != _generation) return;
-          final updated = <String, SubTopic>{};
-          for (final item in (decoded['subTopics'] as List? ?? [])) {
-            final st = SubTopic.fromJson(item); updated[st.id] = st;
-          }
-          _units = _units.map((u) => SyllabusUnit(unitNumber:u.unitNumber, romanNumeral:u.romanNumeral,title:u.title,titleHi:u.titleHi,shortTitle:u.shortTitle,icon:u.icon,color:u.color,subTopics:u.subTopics.map((st)=>updated[st.id]??st).toList())).toList();
+          _units = _mergePublicContent(decoded);
         } catch (_) {}
       }
       if (generation == _generation) notifyListeners();
@@ -379,37 +419,54 @@ class StudyAppController extends ChangeNotifier {
     try { final data = jsonDecode(raw ?? '[]'); return data is List ? data : []; } catch (_) { return []; }
   }
 
+  List<SyllabusUnit> _mergePublicContent(Map<String, dynamic> decoded) {
+    final raw = decoded['subTopics'];
+    if (raw is! List) throw const FormatException('Invalid public syllabus content');
+    final updated = <String, SubTopic>{};
+    for (final item in raw) {
+      if (item is! Map) continue;
+      try {
+        final topic = SubTopic.fromJson(Map<String, dynamic>.from(item));
+        if (topic.id.isNotEmpty) updated[topic.id] = topic;
+      } catch (_) {}
+    }
+    return actualHomeScienceUnits.map((unit) => SyllabusUnit(
+      unitNumber: unit.unitNumber, romanNumeral: unit.romanNumeral,
+      title: unit.title, titleHi: unit.titleHi, shortTitle: unit.shortTitle,
+      icon: unit.icon, color: unit.color,
+      subTopics: unit.subTopics.map((base) {
+        final uploaded = updated[base.id];
+        if (uploaded == null) return base;
+        final mocks = uniquePracticeQuestions(uploaded.mockQuestions);
+        return SubTopic(id: base.id, code: base.code,
+          title: uploaded.title.trim().isEmpty ? base.title : uploaded.title,
+          titleHi: uploaded.titleHi ?? base.titleHi,
+          description: uploaded.description.trim().isEmpty ? base.description : uploaded.description,
+          videos: uploaded.videos, notesContent: uploaded.notesContent,
+          notesContentHi: uploaded.notesContentHi,
+          mockQuestions: mocks.isEmpty ? base.mockQuestions : mocks,
+          pyqQuestions: uniquePracticeQuestions(uploaded.pyqQuestions));
+      }).toList(),
+    )).toList();
+  }
+
   Future<String> syncFromCloud([String? customUrl]) async {
-    final url = (customUrl != null && customUrl.isNotEmpty)
-        ? customUrl
-        : remoteContentUrl;
-    if (url.isEmpty) return 'Content is up to date ✨';
+    final url = (customUrl != null && customUrl.isNotEmpty) ? customUrl : remoteContentUrl;
+    if (url.isEmpty) return 'Content is up to date';
     try {
-      final res =
-          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));
-      if (res.statusCode == 200) {
-        final decoded = await compute(_decodeJsonInBackground, res.body);
-        final updated = <String, SubTopic>{};
-        for (final item in (decoded['subTopics'] as List? ?? [])) {
-          final st = SubTopic.fromJson(item);
-          updated[st.id] = st;
-        }
-        _units = _units.map((u) {
-          return SyllabusUnit(
-            unitNumber: u.unitNumber,
-            romanNumeral: u.romanNumeral,
-            title: u.title,
-            titleHi: u.titleHi,
-            shortTitle: u.shortTitle,
-            icon: u.icon,
-            color: u.color,
-            subTopics: u.subTopics.map((s) => updated[s.id] ?? s).toList(),
-          );
-        }).toList();
-        notifyListeners();
-        return 'Updated ${updated.length} topics successfully! ✨';
-      }
-      return 'Could not sync right now.';
+      final uri = Uri.parse(url);
+      final fresh = uri.replace(queryParameters: {...uri.queryParameters,
+        'v': DateTime.now().millisecondsSinceEpoch.toString()});
+      final res = await http.get(fresh, headers: const {'Cache-Control': 'no-cache'})
+        .timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return 'Could not sync right now.';
+      final decoded = await compute(_decodeJsonInBackground, res.body);
+      final merged = _mergePublicContent(decoded);
+      _units = merged;
+      notifyListeners();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('bloom_cached_cloud_json', res.body);
+      return 'Practice content updated successfully.';
     } catch (_) {
       return 'Offline mode active.';
     }
