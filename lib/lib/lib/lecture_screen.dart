@@ -1017,6 +1017,9 @@ class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
                             ),
                           );
                         }),
+                        if (answered) FloralAnswerFeedback(
+                          key: ValueKey('pyq-feedback-${q.id}-$picked'),
+                          correct: picked == q.correctIndex, isHindi: hi),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -1509,6 +1512,9 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                             ),
                           ),
                           if (!skipped) Text('${hi ? "आपका उत्तर" : "Your answer"}: ${opts[_answers[i]!]}'),
+                          if (!skipped) FloralAnswerFeedback(
+                            key: ValueKey('result-feedback-${q.id}-$i'),
+                            correct: ok, isHindi: hi),
                           Text(
                             q.explanationFor(hi),
                             style: TextStyle(

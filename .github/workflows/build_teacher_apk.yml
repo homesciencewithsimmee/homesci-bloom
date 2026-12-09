@@ -112,6 +112,7 @@ jobs:
       - name: Build Teacher Admin Release APK
         run: |
           flutter pub get
+          flutter test test/bilingual_upload_test.dart
           flutter build apk --release --build-number=${{ github.run_number }} -t lib/teacher_admin_app.dart
           cp build/app/outputs/flutter-apk/app-release.apk Simmee-Teacher-Admin.apk
 

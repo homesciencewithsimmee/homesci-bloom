@@ -907,3 +907,48 @@ class _UpcomingLectureAnimationState extends State<UpcomingLectureAnimation>
     );
   }
 }
+
+
+/// Inline feedback, never a blocking overlay. Timed tests use this only on
+/// the submitted result screen, so the animation cannot disclose the answer.
+class FloralAnswerFeedback extends StatelessWidget {
+  final bool correct, isHindi;
+  const FloralAnswerFeedback({super.key, required this.correct, required this.isHindi});
+  @override
+  Widget build(BuildContext context) {
+    final color = correct ? const Color(0xFF278A66) : const Color(0xFF9C427D);
+    final label = correct ? (isHindi ? 'सही उत्तर! बहुत बढ़िया' : 'Lovely work! Correct answer.')
+        : (isHindi ? 'अच्छा प्रयास! सही उत्तर से सीखें' : 'Keep blooming! Learn from the solution.');
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical:6),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: reduced ? 1.0 : 0.0, end: 1.0),
+        duration: reduced ? Duration.zero : const Duration(milliseconds:700),
+        curve: Curves.easeOutCubic,
+        builder: (context, value, child) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: color.withAlpha(15),
+            border: Border.all(color:color.withAlpha(65)),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Padding(padding:const EdgeInsets.all(10), child: Row(children:[
+            SizedBox(width:44,height:42,child:Stack(alignment:Alignment.center,children:[
+              if (!reduced && value < 1)
+                for(var i=0;i<4;i++)
+                  Transform.translate(offset:Offset((i.isEven?-1:1)*value*(9+i*2),
+                    (i<2?-1:1)*value*12),child:Opacity(opacity:1-value,
+                    child:Icon(Icons.favorite_rounded,size:12,color:color,
+                      shadows:[Shadow(color:color,blurRadius:9)]))),
+              Transform.scale(scale: .65+.35*value,child:Icon(
+                correct ? Icons.local_florist_rounded : Icons.spa_rounded,
+                size:28,color:color,shadows:[Shadow(color:color.withAlpha(160),blurRadius:7)])),
+            ])),
+            const SizedBox(width:7),
+            Expanded(child:Text(label,style:TextStyle(fontWeight:FontWeight.w600,color:color))),
+          ])),
+        ),
+      ),
+    );
+  }
+}

@@ -28,7 +28,8 @@ class TeacherVideoPairCard extends StatefulWidget{
   const TeacherVideoPairCard({super.key,required this.topicTitle,required this.onSave});
   @override State<TeacherVideoPairCard> createState()=>_TeacherVideoPairCardState();
 }
-class _TeacherVideoPairCardState extends State<TeacherVideoPairCard>{
+class _TeacherVideoPairCardState extends State<TeacherVideoPairCard> with AutomaticKeepAliveClientMixin{
+  @override bool get wantKeepAlive=>true;
   final _url=TextEditingController(),_title=TextEditingController();
   _PickedHtml? _en,_hi;
   bool _busy=false;
@@ -67,7 +68,7 @@ class _TeacherVideoPairCardState extends State<TeacherVideoPairCard>{
     }catch(e){if(mounted)setState(()=>_message=_error(e));}
     finally{if(mounted)setState(()=>_busy=false);}
   }
-  @override Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  @override Widget build(BuildContext context){super.build(context);return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     const Text('1 • YouTube lecture + bilingual notes',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     const Text('One link, two notes files. Notes follow the selected lecture. Text, headings, lists and tables are retained; external images, embeds and active content are removed.'),
     const SizedBox(height:8),
@@ -78,7 +79,7 @@ class _TeacherVideoPairCardState extends State<TeacherVideoPairCard>{
     _fileButton('Hindi notes HTML',_hi,()=>_pick(true),_busy),
     if(_message.isNotEmpty)Text(_message),
     FilledButton.icon(onPressed:_busy?null:_review,icon:const Icon(Icons.preview),label:const Text('Review & save lecture')),
-  ])));
+  ])));}
 }
 class TeacherQuestionPairCard extends StatefulWidget{
   final String title,targetId;
@@ -88,7 +89,8 @@ class TeacherQuestionPairCard extends StatefulWidget{
   const TeacherQuestionPairCard({super.key,required this.title,required this.targetId,required this.isPyq,required this.existingCount,required this.onSave});
   @override State<TeacherQuestionPairCard> createState()=>_TeacherQuestionPairCardState();
 }
-class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard>{
+class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with AutomaticKeepAliveClientMixin{
+  @override bool get wantKeepAlive=>true;
   _PickedHtml? _en,_hi;
   bool _busy=false;
   String _message='';
@@ -131,7 +133,7 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard>{
     }catch(e){if(mounted)setState(()=>_message=_error(e));}
     finally{if(mounted)setState(()=>_busy=false);}
   }
-  @override Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  @override Widget build(BuildContext context){super.build(context);return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(widget.title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     Text('${widget.existingCount} questions in this draft bank. Use matching question numbers and answer keys in both HTML files.'),
     if(widget.isPyq)const Text('Only upload verified past-paper material and exam labels.'),
@@ -142,5 +144,5 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard>{
       FilledButton.icon(onPressed:_busy?null:_review,icon:const Icon(Icons.fact_check),label:const Text('Validate & preview')),
     ]),
     if(_message.isNotEmpty)Text(_message),
-  ])));
+  ])));}
 }

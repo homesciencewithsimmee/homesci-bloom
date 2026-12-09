@@ -114,7 +114,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   RemoteAppConfig _appConfig = const RemoteAppConfig();
 
   int _uIdx = 0, _sIdx = 0;
-  bool _noteHi = false, _busy = false;
+  bool _noteHi = false, _busy = false, _draftReady = false;
   String _ghToken = '', _bulkTarget = 'mock';
   String _packId = 'homesci_special_pyq_pdf';
   List<Map<String, dynamic>> _previewParsed = [];
@@ -146,7 +146,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     final raw = p.getString(_draftKey);
     if (raw != null) _mergeJson(raw);
     _syncNote();
-    setState(() {});
+    setState(() => _draftReady = true);
   }
 
   Future<void> _saveLocal() async {
@@ -440,7 +440,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                   ),
                 ),
               ),
-              onChanged: (v) => setState(() {
+              onChanged: _busy ? null : (v) => setState(() {
                 _uIdx = v!;
                 _sIdx = 0;
                 _syncNote();
@@ -460,7 +460,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                   ),
                 ),
               ),
-              onChanged: (v) => setState(() {
+              onChanged: _busy ? null : (v) => setState(() {
                 _sIdx = v!;
                 _syncNote();
               }),
@@ -477,6 +477,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_draftReady) return const Scaffold(body: Center(child:CircularProgressIndicator()));
     final d = _curSub(), p = _curPack(), currentPackId = _packId;
     return DefaultTabController(
       length: 9,
@@ -691,7 +692,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                           DropdownMenuItem(value: 'homesci_special_mock_series', child: Text('JRF Mock Series (₹299)')),
                           DropdownMenuItem(value: 'homesci_complete_jrf_combo', child: Text('Complete Combo (₹399)')),
                         ],
-                        onChanged: (v) => setState(() => _packId = v!),
+                        onChanged: _busy ? null : (v) => setState(() => _packId = v!),
                       ),
                       const SizedBox(height: 8),
                       TeacherQuestionPairCard(key: ValueKey('premium-$currentPackId'),
