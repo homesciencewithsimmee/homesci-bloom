@@ -36,7 +36,7 @@ const structuredHtmlTemplate = '''<!doctype html>
 </article>
 </body></html>''';
 
-const pairedHtmlPrompt = '''Create exactly TWO separate UTF-8 HTML files: one English and one Hindi, containing ALL my supplied questions in order. Do not invent or omit questions, options, answer keys, explanations or verified exam dates. Use the same unique question number, question type and option order in both files. Each article must have four options and exactly one correct answer. Use <article data-question="1" data-type="mcq" data-answer="C">. Types: mcq, matchList, assertionReason, statement, multipleStatement, sequence, chronology, caseBased, numerical, application. Use <div data-field="question"> for the complete stem, case passage, numbered statements or sequence items (use separate paragraphs or line breaks). For assertionReason add separate data-field="assertion" and data-field="reason" elements. For matchList add a <table data-field="matchRows"> with 2–20 two-cell rows (no header row, merged cells or reordered entries). Put exactly four <p data-option="A"> through D after the stem. After the options, put <div data-field="explanation"> with the full supplied explanation, in that file's language; paragraphs, line breaks and bullet lists are allowed. A written answer may also be supplied using <p data-field="answer">C</p> and must agree with data-answer. Optional data-field="year" must use the same verified exam session label in both files. Close each article before the next. Do not include unlabelled content outside articles, scripts, images, CSS-dependent answers or nested articles. If any content is unclear or missing, flag it separately for teacher review, never guess.''';
+const pairedHtmlPrompt = '''Create exactly TWO separate UTF-8 HTML files: one English and one Hindi, containing ALL my supplied questions in order. Do not invent or omit questions, options, answer keys, explanations or verified exam dates. Use the same unique question number, question type and option order in both files. Each article must have four options and exactly one correct answer. Use <article data-question="1" data-type="mcq" data-answer="C">. Types: mcq, matchList, assertionReason, statement, multipleStatement, sequence, chronology, caseBased, numerical, application. Use <div data-field="question"> for the complete stem, case passage, numbered statements or sequence items (use separate paragraphs or line breaks). Repeat the complete passage in each dependent question article so it is readable on its own. Preserve all long options and explanations without summarizing or shortening. There is no fixed question-count or text-length cap, but files must fit the app's upload size and device memory. For assertionReason add separate data-field="assertion" and data-field="reason" elements. For matchList add a <table data-field="matchRows"> with at least two two-cell rows (no header row, merged cells or reordered entries). Put exactly four <p data-option="A"> through D after the stem. After the options, put <div data-field="explanation"> with the full supplied explanation, in that file's language; paragraphs, line breaks and bullet lists are allowed. A written answer may also be supplied using <p data-field="answer">C</p> and must agree with data-answer. Optional data-field="year" must use the same verified exam session label in both files. Close each article before the next. Do not include unlabelled content outside articles, scripts, images, CSS-dependent answers or nested articles. If any content is unclear or missing, flag it separately for teacher review, never guess.''';
 
 String? youtubeUploadId(String raw) {
   final value=raw.trim(), pattern=RegExp(r'^[A-Za-z0-9_-]{11}$');
@@ -153,8 +153,8 @@ Map<int,_Question> _parse(String source,String lang){
     final q=qp.firstMatch(line);
     if(q!=null){
       finish();
-      final number=int.parse(_digits(q.group(1)!));
-      if(number<1||number>100000)fail('Question number out of range.');
+      final number=int.tryParse(_digits(q.group(1)!));
+      if(number==null||number<1)fail('Question number must be a positive integer.');
       current=_Question(number,q.group(2)!);
       readingExplanation=false;
       hasExplanationLabel=false;
@@ -185,7 +185,7 @@ Map<int,_Question> _parse(String source,String lang){
     }else{fail('Q${active.number}: unsupported line. Use the advanced HTML template for complex questions.');}
   }
   finish();
-  if(questions.isEmpty||questions.length>300)fail('Upload 1–300 numbered questions per file.');
+  if(questions.isEmpty)fail('Upload at least one numbered question.');
   if(questions.values.map((q)=>q.fingerprint).toSet().length!=questions.length)fail('Duplicate question text.');
   return questions;
 }
@@ -193,11 +193,11 @@ Map<int,_Question> _parseStructured(dom.Document document,String lang){
   final result=<int,_Question>{};
   Never fail(String message)=>throw FormatException('$lang: $message');
   final cards=document.querySelectorAll('[data-question]');
-  if(cards.isEmpty||cards.length>300)fail('Upload 1–300 numbered questions per file.');
+  if(cards.isEmpty)fail('Upload at least one numbered question.');
   for(final card in cards){
     if(card.localName!='article'||card.querySelector('[data-question]')!=null)fail('Use one separate article per question.');
     final n=int.tryParse(_digits(card.attributes['data-question']??''));
-    if(n==null||n<1||n>100000||result.containsKey(n))fail('Missing or duplicate question number.');
+    if(n==null||n<1||result.containsKey(n))fail('Missing or duplicate question number.');
     final rawType=card.attributes['data-type']??'mcq';
     // These formats still use one correct choice from four options.
     const types={'mcq':'mcq','matchList':'matchList','assertionReason':'assertionReason',
@@ -254,7 +254,7 @@ Map<int,_Question> _parseStructured(dom.Document document,String lang){
         if(cells.length!=2||cells.any((c)=>c.attributes.containsKey('rowspan')||c.attributes.containsKey('colspan')||visible(c).isEmpty))fail('Q$n: match rows must have two nonempty cells without merged cells.');
         rows.add(cells.map(visible).toList());
       }
-      if(rows.length<2||rows.length>20)fail('Q$n: match table needs 2–20 rows.');
+      if(rows.length<2)fail('Q$n: match table needs at least two rows.');
       q.matchRows=rows;
     }else if(assertion!=null||reason!=null||table!=null){
       fail('Q$n: use the matching question type for these fields.');

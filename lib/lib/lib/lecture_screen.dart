@@ -51,6 +51,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       AppScope.of(context).setLastSubTopic(widget.subTopic.id);
     });
     if (_hasUploadedVideo(0)) {
@@ -82,6 +83,9 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
       } else {
         _ytController!.loadVideoById(videoId: id);
       }
+    } else {
+      // Stop the old lecture when the selected lecture is not available.
+      _ytController?.pauseVideo();
     }
   }
 

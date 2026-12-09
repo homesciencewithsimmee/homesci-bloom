@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'bilingual_upload_parser.dart';
@@ -9,11 +10,14 @@ class _PickedHtml{
   final String name,text;
   const _PickedHtml(this.name,this.text);
 }
-Future<_PickedHtml?> _pickHtml() async{
+const _questionFileMaxBytes=16*1024*1024;
+Future<_PickedHtml?> _pickHtml({int maxBytes=1024*1024}) async{
   final file=await FilePicker.pickFile(type:FileType.custom,allowedExtensions:['html','htm']);
   if(file==null)return null;
+  final message='File is larger than ${maxBytes~/ (1024*1024)} MB. No content was imported.';
+  if(await file.length()>maxBytes)throw FormatException(message);
   final bytes=await file.readAsBytes();
-  if(bytes.length>1024*1024)throw const FormatException('File is larger than 1 MB. Split the content.');
+  if(bytes.length>maxBytes)throw FormatException(message);
   return _PickedHtml(file.name,utf8.decode(bytes));
 }
 String _error(Object e)=>e is FormatException?e.message.toString():'Could not read or save this file. Please retry.';
@@ -81,6 +85,12 @@ class _TeacherVideoPairCardState extends State<TeacherVideoPairCard> with Automa
     FilledButton.icon(onPressed:_busy?null:_review,icon:const Icon(Icons.preview),label:const Text('Review & save lecture')),
   ])));}
 }
+// Native Flutter runs compute on a worker isolate so large question banks
+// do not block the teacher interface during HTML parsing and validation.
+List<Map<String,dynamic>> _parseQuestionPair(Map<String,dynamic> input)=>parseBilingualHtml(
+  input['en'] as String,input['hi'] as String,targetId:input['target'] as String,
+  isPyq:input['isPyq'] as bool,requireExplanations:true);
+
 class TeacherQuestionPairCard extends StatefulWidget{
   final String title,targetId;
   final bool isPyq;
@@ -98,22 +108,28 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
     if(_busy)return;
     setState(()=>_busy=true);
     try{
-      final picked=await _pickHtml();
+      final picked=await _pickHtml(maxBytes:_questionFileMaxBytes);
       if(picked!=null&&mounted)setState((){if(hi){_hi=picked;}else{_en=picked;} _message='';});
     }catch(e){if(mounted)setState(()=>_message=_error(e));}
     finally{if(mounted)setState(()=>_busy=false);}
   }
   Future<void> _review()async{
     if(_en==null||_hi==null){setState(()=>_message='Select both language files.');return;}
+    if(_busy)return;
+    final target=widget.targetId,isPyq=widget.isPyq;
+    setState((){_busy=true;_message='Reading and validating both question files…';});
     try{
-      final questions=parseBilingualHtml(_en!.text,_hi!.text,targetId:widget.targetId,isPyq:widget.isPyq,requireExplanations:true);
+      final questions=await compute(_parseQuestionPair,{'en':_en!.text,'hi':_hi!.text,'target':target,'isPyq':isPyq});
+      if(!mounted)return;
+      if(widget.targetId!=target||widget.isPyq!=isPyq)throw const FormatException('Destination changed. Select the question files again.');
+      setState(()=>_message='');
       final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
         title:Text('Review ${questions.length} MCQs'),
         content:TeacherQuestionLanguagePreview(questions:questions,existingCount:widget.existingCount),
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
           FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Replace draft bank'))]));
       if(!mounted||confirm!=true)return;
-      setState(()=>_busy=true);
+      if(widget.targetId!=target||widget.isPyq!=isPyq)throw const FormatException('Destination changed. Select the question files again.');
       await widget.onSave(questions);
       if(mounted)setState((){_message='${questions.length} bilingual MCQs saved to draft.';_en=null;_hi=null;});
     }catch(e){if(mounted)setState(()=>_message=_error(e));}
@@ -122,6 +138,7 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
   @override Widget build(BuildContext context){super.build(context);return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(widget.title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     Text('${widget.existingCount} questions in this draft bank. Use matching question numbers, types and answer keys in both HTML files. Mix standard MCQs, matching tables, assertion–reason, statements, sequences, chronology, case-based and numerical questions in each file. Include four options, one correct answer and an explanation after each question in both languages. Use the advanced template for mixed formats.'),
+    const Text('Long passages, options and explanations are kept in full. No fixed question-count limit. Up to 16 MB per language file, subject to available device memory and storage.'),
     if(widget.isPyq)const Text('Only upload verified past-paper material and exam labels.'),
     _fileButton('English MCQ HTML',_en,()=>_pick(false),_busy),
     _fileButton('Hindi MCQ HTML',_hi,()=>_pick(true),_busy),

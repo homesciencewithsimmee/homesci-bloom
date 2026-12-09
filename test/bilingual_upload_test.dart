@@ -79,6 +79,33 @@ void main(){
   test('new studio uploads reject absent explanations',(){
     expect(()=>parseBilingualHtml(q(1,'First?','B'),q(1,'पहला?','B'),targetId:'t',isPyq:false,requireExplanations:true),throwsFormatException);
   });
+  test('numbered banks accept more than 300 questions',(){
+    final doc=List.generate(1001,(i)=>q(i+100001,'Question ${i+1}?','B')).join();
+    final qs=parseBilingualHtml(doc,doc,targetId:'large',isPyq:false);
+    expect(qs.length,1001);
+    expect(qs.last['id'],'large_mock_pair_101001');
+  });
+  test('large structured banks retain complete passage, options and explanation',(){
+    final passage=List.filled(300,'This is a full paragraph in the reading passage.').join(' ');
+    final option=List.filled(200,'A detailed option sentence.').join(' ');
+    final explanation=List.filled(400,'This is a detailed explanation with context.').join(' ');
+    String card(int i)=>'<article data-question="$i" data-type="caseBased" data-answer="B">'
+      '<div data-field="question"><p>$passage</p><p>Question $i?</p></div>'
+      '<p data-option="A">Wrong</p><p data-option="B">$option</p><p data-option="C">Another</p><p data-option="D">Neither</p>'
+      '<div data-field="explanation"><p>$explanation</p><p>Final paragraph.</p></div></article>';
+    final doc=card(1)+List.generate(320,(i)=>'<article data-question="${i+2}" data-answer="A"><p data-field="question">Short question ${i+2}</p><p data-option="A">A1</p><p data-option="B">B1</p><p data-option="C">C1</p><p data-option="D">D1</p><p data-field="explanation">Explanation.</p></article>').join();
+    final qs=parseBilingualHtml(doc,doc,targetId:'large',isPyq:false,requireExplanations:true);
+    expect(qs.length,321);
+    expect(qs.first['question'],'$passage\nQuestion 1?');
+    expect(qs.first['questionHi'],'$passage\nQuestion 1?');
+    expect(qs.first['options'][1],option);
+    expect(qs.first['explanation'],'$explanation\nFinal paragraph.');
+    expect(qs.first['explanationHi'],'$explanation\nFinal paragraph.');
+  });
+  test('matching tables retain more than 20 rows',(){
+    final doc='<article data-question="1" data-type="matchList" data-answer="A"><p data-field="question">Match the list.</p><table data-field="matchRows">'+List.generate(25,(i)=>'<tr><td>Left $i</td><td>Right $i</td></tr>').join()+'</table><p data-option="A">A1</p><p data-option="B">B1</p><p data-option="C">C1</p><p data-option="D">D1</p><p data-field="explanation">Explanation.</p></article>';
+    expect(parseBilingualHtml(doc,doc,targetId:'t',isPyq:false).single['matchRows'].length,25);
+  });
   test('normalize real YouTube links only',(){
     expect(youtubeUploadId('https://youtu.be/abcdefghijk'),'abcdefghijk');
     expect(youtubeUploadId('https://www.youtube.com/watch?v=abcdefghijk'),'abcdefghijk');
