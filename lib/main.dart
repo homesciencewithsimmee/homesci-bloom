@@ -8,6 +8,7 @@ import 'models_and_data.dart';
 import 'premium_store.dart';
 import 'remote_app_config.dart';
 import 'student_extra_screens.dart';
+import 'cloud_sync.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,23 +31,20 @@ Future<void> main() async {
   final sessionController = UserSessionController();
   final billingController = PremiumBillingController();
 
-  await configController.load();
+  final cloud = CloudSyncController(appController, configController, billingController);
+  await cloud.loadCache();
   sessionController.onAccountChanged = (accountId) async {
     billingController.resetAccount();
     await appController.setAccount(accountId);
   };
   await sessionController.load();
-  await billingController.init();
-
-  // Auto-sync latest Design, Tabs, Videos, Notes, PYQs & Mocks on every launch!
-  configController.syncFromCloud();
-  appController.syncFromCloud();
+  cloud.sync();
   MotivationNotificationService.scheduleDailyQuotes(
     isHindi: sessionController.isHindi,
   );
 
   runApp(
-    ConfigScope(
+    CloudSyncScope(controller: cloud, child: ConfigScope(
       controller: configController,
       child: BillingScope(
         controller: billingController,
@@ -58,7 +56,7 @@ Future<void> main() async {
           ),
         ),
       ),
-    ),
+    )),
   );
 }
 
@@ -171,10 +169,8 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       MotivationNotificationService.scheduleDailyQuotes(isHindi: hi);
     }
     if (state == AppLifecycleState.resumed) {
-      ConfigScope.controllerOf(context).syncFromCloud();
-      AppScope.of(context).syncFromCloud();
+      CloudSyncScope.of(context).sync();
       BillingScope.of(context).refreshAccountEntitlements();
-      BillingScope.of(context).syncPacksFromCloud();
     }
   }
 
@@ -424,10 +420,9 @@ class _SimmeeDrawer extends StatelessWidget {
             leading: const Icon(Icons.cloud_sync_rounded, color: Color(0xFF00897B)),
             title: Text(AppStrings.t('sync_now', hi)),
             onTap: () async {
+              final cloud = CloudSyncScope.of(context);
               Navigator.pop(context);
-              await ConfigScope.controllerOf(context).syncFromCloud();
-              final msg = await app.syncFromCloud();
-              await billing.syncPacksFromCloud();
+              final msg = await cloud.sync();
               if (context.mounted) {
                 ScaffoldMessenger.of(context)
                     .showSnackBar(SnackBar(content: Text(msg)));

@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import 'payment_validation.dart';
 import 'animations.dart';
@@ -12,9 +10,6 @@ import 'models_and_data.dart';
 import 'orders_and_help.dart';
 import 'remote_app_config.dart';
 
-Map<String, dynamic> _decodePaidJson(String body) {
-  return jsonDecode(body) as Map<String, dynamic>;
-}
 
 class InteractiveGuideModule {
   final String title, subtitle, contentEn;
@@ -157,8 +152,7 @@ class PremiumBillingController extends ChangeNotifier {
   static const String educatorUpiId = '';
   static const String educatorPayeeName = 'Home Science with Simmee';
 
-  List<SpecialTestPack> _packs = List.of(defaultSpecialPacks);
-  int _catalogGeneration = 0;
+  List<SpecialTestPack> _packs = const [];
   final Set<String> _unlockedProductIds = {};
 
   List<SpecialTestPack> get packs => _packs;
@@ -177,27 +171,8 @@ class PremiumBillingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> init() async {
-    resetAccount();
-    syncPacksFromCloud();
-  }
-
-  Future<void> syncPacksFromCloud() async {
-    final generation = ++_catalogGeneration;
-    final url = StudyAppController.remoteContentUrl;
-    if (url.isEmpty) return;
-    try {
-      final res = await http
-          .get(
-            Uri.parse('$url?v=${DateTime.now().millisecondsSinceEpoch}'),
-            headers: const {'Cache-Control': 'no-cache'},
-          )
-          .timeout(const Duration(seconds: 12));
-      if (res.statusCode != 200) return;
-      final decoded = await compute(_decodePaidJson, res.body);
-      final rawPacks = decoded['specialPacks'] as List?;
-      if (rawPacks == null) return;
-
+  List<SpecialTestPack> prepareCatalogue(Map<String, dynamic> decoded) {
+      final rawPacks = decoded['specialPacks'] as List? ?? [];
       // Public JSON is catalogue metadata only. Never load protected content
       // from a public repository. The private service will supply paid content.
       final defaults = {for (final pack in defaultSpecialPacks) pack.productId: pack};
@@ -224,10 +199,13 @@ class PremiumBillingController extends ChangeNotifier {
           exclusiveMocks: const [],
         );
       }
-      if (generation != _catalogGeneration) return;
-      _packs = catalog.values.toList();
-      notifyListeners();
-    } catch (_) {}
+      return List.unmodifiable(catalog.values);
+  }
+
+  void applyCatalogue(List<SpecialTestPack> packs) {
+    _packs = List.unmodifiable(packs);
+    _unlockedProductIds.clear();
+    notifyListeners();
   }
 
   // The legacy payment launcher must not accept a public, unverified UPI ID.

@@ -1,15 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'syllabus_data.dart';
 import 'account_storage.dart';
 import 'question_validation.dart';
-
-Map<String, dynamic> _decodeJsonInBackground(String body) {
-  return jsonDecode(body) as Map<String, dynamic>;
-}
 
 enum QuestionType { mcq, assertionReason, matchList, statement }
 
@@ -316,7 +311,6 @@ class StudentDoubt {
 
 class StudyAppController extends ChangeNotifier {
   static const String remoteContentUrl = 'https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json';
-  int _syncGeneration = 0;
 
   String get _completedKey => accountStorageKey(_accountId!, 'bloom_completed');
   String get _bookmarkedKey => accountStorageKey(_accountId!, 'bloom_bookmarked');
@@ -421,8 +415,9 @@ class StudyAppController extends ChangeNotifier {
       if (updated.containsKey(item['id'])) throw const FormatException('Duplicate topic ID.');
       updated[item['id'] as String] = item;
     }
-    final known = _units.expand((u) => u.subTopics).map((s) => s.id).toSet();
-    return _units.map((u) {
+    // Rebuild each snapshot from the bundled baseline, not stale cloud rows.
+    final known = actualHomeScienceUnits.expand((u) => u.subTopics).map((s) => s.id).toSet();
+    return actualHomeScienceUnits.map((u) {
       final topics = <SubTopic>[];
       for (final s in u.subTopics) {
         final row = updated[s.id];
@@ -446,24 +441,9 @@ class StudyAppController extends ChangeNotifier {
     }).toList();
   }
 
-  Future<String> syncFromCloud([String? customUrl]) async {
-    final generation = ++_syncGeneration;
-    final url = customUrl != null && customUrl.isNotEmpty ? customUrl : remoteContentUrl;
-    try {
-      final uri = Uri.parse(url);
-      final fresh = uri.replace(queryParameters: {...uri.queryParameters,
-        'v': DateTime.now().millisecondsSinceEpoch.toString()});
-      final res = await http.get(fresh, headers: const {'Cache-Control':'no-cache'})
-          .timeout(const Duration(seconds: 12));
-      if (res.statusCode != 200) return 'Could not sync right now.';
-      final decoded = await compute(_decodeJsonInBackground, res.body);
-      if (generation != _syncGeneration) return 'Newer sync in progress.';
-      _units = mergeCloudDocument(decoded);
-      notifyListeners();
-      return 'Content updated.';
-    } catch (_) {
-      return 'Cloud update unavailable. Existing content retained.';
-    }
+  void applyCloudUnits(List<SyllabusUnit> units) {
+    _units = List.unmodifiable(units);
+    notifyListeners();
   }
 
   (SyllabusUnit, SubTopic)? findSubTopicById(String id) {

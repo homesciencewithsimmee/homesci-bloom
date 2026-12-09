@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'release_version.dart';
@@ -9,6 +8,7 @@ import 'auth_and_batch_screens.dart';
 import 'lecture_screen.dart';
 import 'models_and_data.dart';
 import 'remote_app_config.dart';
+import 'cloud_sync.dart';
 
 
 // ==========================================
@@ -190,70 +190,24 @@ class _GlobalSyllabusSearchScreenState
 // 2. GENTLE OFFLINE MODE BANNER (PURE DART — ZERO EXTRA PACKAGES!)
 // ==========================================
 
-class OfflineModeBanner extends StatefulWidget {
+class OfflineModeBanner extends StatelessWidget {
   const OfflineModeBanner({super.key});
 
   @override
-  State<OfflineModeBanner> createState() => _OfflineModeBannerState();
-}
-
-class _OfflineModeBannerState extends State<OfflineModeBanner> {
-  bool _isOffline = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _checkInternet();
-  }
-
-  Future<void> _checkInternet() async {
-    try {
-      final res = await InternetAddress.lookup('dns.google')
-          .timeout(const Duration(seconds: 4));
-      final online = res.isNotEmpty && res.first.rawAddress.isNotEmpty;
-      if (mounted && _isOffline == online) {
-        setState(() => _isOffline = !online);
-      }
-    } catch (_) {
-      if (mounted && !_isOffline) setState(() => _isOffline = true);
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    if (!_isOffline) return const SizedBox.shrink();
+    final cloud = CloudSyncScope.of(context);
     final hi = SessionScope.of(context).isHindi;
-    return Container(
-      width: double.infinity,
-      color: const Color(0xFFFFF3E0),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: Row(
-        children: [
-          const Icon(Icons.wifi_off_rounded, size: 16, color: Color(0xFFE65100)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              hi
-                  ? 'ऑफ़लाइन मोड — सेव नोट्स व मॉक काम करेंगे! वीडियो के लिए इंटरनेट ऑन करें।'
-                  : 'Offline Mode — Saved Notes & Mocks work! Turn on internet for Videos.',
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFFBF360C),
-              ),
-            ),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-            onPressed: _checkInternet,
-            child: Text(hi ? 'पुनः जांचें' : 'Retry'),
-          ),
-        ],
-      ),
-    );
+    if (cloud.warning == null && !cloud.busy) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
+    return ColoredBox(color: colors.surfaceContainerHighest,
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal:12,vertical:6),
+        child: Row(children: [
+          Icon(cloud.busy ? Icons.sync : Icons.cloud_off, size: 18),
+          const SizedBox(width:8),
+          Expanded(child: Text(cloud.busy ? (hi ? 'सामग्री सिंक हो रही है…' : 'Checking cloud content…') :
+            '${cloud.warning}${cloud.lastUpdated == null ? '' : '\nLast updated: ${cloud.lastUpdated!.toLocal().toString().split('.').first}'}')),
+          TextButton(onPressed: cloud.busy ? null : () { cloud.sync(); }, child: Text(hi ? 'पुनः प्रयास' : 'Retry')),
+        ])));
   }
 }
 
