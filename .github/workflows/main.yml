@@ -2,6 +2,8 @@ name: Build Home Science with Simmee APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [ main ]
   push:
     branches: [ main ]
     paths-ignore:
@@ -50,8 +52,13 @@ jobs:
       - name: Collect Files & Wire Complete v6.2 Launch Pack
         run: |
           mkdir -p /tmp/my_code/lib
-          find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
-          find . -maxdepth 10 -type f -name "pubspec.yaml" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/pubspec.yaml; done
+          # Only use the canonical source tree; never flatten nested duplicates.
+          if find lib -mindepth 2 -type f -name '*.dart' -print -quit | grep -q .; then
+            echo "Unexpected nested Dart source; normalize paths before building." >&2
+            exit 1
+          fi
+          cp lib/*.dart /tmp/my_code/lib/
+          cp pubspec.yaml /tmp/my_code/pubspec.yaml
           LOGO_FILE=$(find . -maxdepth 3 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) ! -path "./.git/*" | head -n 1)
           [ -n "$LOGO_FILE" ] && cp "$LOGO_FILE" /tmp/my_code/raw_logo
           rm -rf lib Lib
@@ -176,7 +183,15 @@ jobs:
           flutter build apk --release --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk
 
+      - name: Upload validation APK
+        if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: student-validation-apk
+          path: Home-Science-with-Simmee.apk
+
       - name: Publish Direct Downloadable APK
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v6.2.${{ github.run_number }}
