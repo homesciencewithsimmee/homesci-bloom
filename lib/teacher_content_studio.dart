@@ -85,6 +85,14 @@ class _TeacherVideoPairCardState extends State<TeacherVideoPairCard> with Automa
     TextField(controller:_title,enabled:!_busy,decoration:InputDecoration(labelText:'Optional lecture title',hintText:widget.topicTitle,border:const OutlineInputBorder())),
     _fileButton('English notes HTML',_en,()=>_pick(false),_busy),
     _fileButton('Hindi notes HTML',_hi,()=>_pick(true),_busy),
+    TextButton.icon(
+      onPressed:_busy?null:()async{
+        await Clipboard.setData(const ClipboardData(text:appReadyNotesPrompt));
+        if(mounted)setState(()=>_message='Notes formatting prompt copied. Paste it into your AI tool with your study material.');
+      },
+      icon:const Icon(Icons.auto_awesome),
+      label:const Text('Copy AI notes formatting prompt'),
+    ),
     if(_message.isNotEmpty)Text(_message),
     FilledButton.icon(onPressed:_busy?null:_review,icon:const Icon(Icons.preview),label:const Text('Review & save lecture')),
   ])));}

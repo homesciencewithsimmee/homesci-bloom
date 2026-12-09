@@ -72,13 +72,18 @@ String isolatedNotesPage(String source,double fontSize){
   return '''<!doctype html><html><head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html{font-size:15px;zoom:${size/15}}body{font-family:system-ui,sans-serif;line-height:1.55;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}*{box-sizing:border-box}</style>
+<style>html{font-size:15px;zoom:${size/15}}body{font-family:system-ui,sans-serif;line-height:1.55;margin:0;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}*{box-sizing:border-box}</style>
 <style>$css</style><style>
 /* The bounded native WebView is the scrolling viewport in either mode. */
-html{height:auto!important;min-height:0;max-width:100%;overflow-y:auto!important}
-body{height:auto!important;min-height:0;max-width:100%;overflow-y:visible!important}
+html{height:auto!important;min-height:0;width:100%;max-width:100%;margin:0!important;padding:0!important;overflow-y:auto!important}
+body{height:auto!important;min-height:0;width:100%;max-width:100%;margin:0!important;padding:0!important;overflow-y:visible!important}
 $revealFallback
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>$body</html>''';
 }
+
+/// Shared copyable instructions for teacher-authored notes, not executable code.
+const appReadyNotesPrompt = '''Create premium, visually engaging, responsive HTML study notes for Home Science with Simmee. Produce two separate complete self-contained HTML5 files, English and Hindi, with equivalent educational content. Preserve every explanation, example, diagram and table; do not truncate or invent facts.
+Use the entire available screen width: html and body margin:0; padding:0; width:100%; use box-sizing:border-box, fluid widths, flexible grids, clamp(), rem and responsive media queries. Avoid fixed-width cards, excessive nested padding, large side margins, fixed-height reading containers or horizontal document overflow. Use modest padding within individual cards only. Support a narrow study panel beneath a playing lecture and full-screen portrait, landscape and tablet layouts from 280px upwards. Allow normal vertical document scrolling; wrap long text and allow wide tables to scroll horizontally in their own wrapper.
+Use elegant feminine colours, gradients, shadows, emojis and CSS keyframe animations. Keep all educational content visible without JavaScript. Never hide chapters with opacity:0 or script-dependent scroll reveal. Use native details and summary for tap-to-expand content. Do not use JavaScript, event handlers, external fonts, libraries, CDNs, iframes or external images. Embed required PNG/JPEG diagrams as Base64 data URLs with descriptive alt text. Support prefers-reduced-motion. Ensure headings, tables and text remain readable when text size is changed. Return each complete HTML file without Markdown fences or omitted sections. Keep files within the current app upload limits; cloud publishing has a separate topic size limit.''';

@@ -60,7 +60,8 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   void _initController(String videoId) {
     _ytController = YoutubePlayerController.fromVideoId(
       videoId: videoId,
-      autoPlay: true,
+      // Standard click-to-play; YouTube alone determines ad delivery.
+      autoPlay: false,
       params: const YoutubePlayerParams(mute: false),
       onLoadError: (_) {
         if (mounted) setState(() => _hasVideoError = true);
@@ -83,7 +84,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
       if (_ytController == null) {
         _initController(id);
       } else {
-        _ytController!.loadVideoById(videoId: id);
+        _ytController!.cueVideoById(videoId: id);
       }
     } else {
       // Stop the old lecture when the selected lecture is not available.
@@ -94,7 +95,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   void _reloadCurrentVideo() {
     if (!_hasUploadedVideo(_activeVideoIndex)) return;
     setState(() => _hasVideoError = false);
-    _ytController?.loadVideoById(
+    _ytController?.cueVideoById(
       videoId: widget.subTopic.videos[_activeVideoIndex].youtubeVideoId,
     );
   }
@@ -243,6 +244,10 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
             : YoutubePlayer(
                 controller: _ytController!,
                 aspectRatio: 16 / 9,
+                // The student explicitly chose reading/test mode. Do not
+                // let the mounted, hidden player take over on rotation.
+                autoFullScreen: !_isFullScreenStudy,
+                enableFullScreenOnVerticalDrag: !_isFullScreenStudy,
               ));
 
     return DefaultTabController(
@@ -705,6 +710,8 @@ class _NotesTabState extends State<NotesTab>
   Widget build(BuildContext context) {
     super.build(context);
     final hi = _localHi ?? SessionScope.of(context).isHindi;
+    final notes = hi ? widget.notesHi : widget.notesEn;
+    final rich = notes.startsWith(richNotesMarker);
 
     return Column(
       children: [
@@ -718,13 +725,15 @@ class _NotesTabState extends State<NotesTab>
           onLarger: ()=>setState(()=>_fontSize=(_fontSize+1).clamp(12.0,22.0).toDouble()),
         ),
         Expanded(
-          child: Container(
+          child: SafeArea(
+            top: false, bottom: false,
+            child: Container(
             color: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: (hi ? widget.notesHi : widget.notesEn).startsWith(richNotesMarker)
-              ? RichNotesView(html:hi ? widget.notesHi : widget.notesEn,fontSize:_fontSize)
+            padding: rich ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: rich
+              ? RichNotesView(html:notes,fontSize:_fontSize)
               : HtmlWidget(
-              hi ? widget.notesHi : widget.notesEn,
+              notes,
               renderMode: RenderMode.listView,
               textStyle: TextStyle(
                 fontSize: _fontSize,
@@ -732,6 +741,7 @@ class _NotesTabState extends State<NotesTab>
                 color: const Color(0xFF2D1B2A),
               ),
             ),
+          ),
           ),
         ),
       ],

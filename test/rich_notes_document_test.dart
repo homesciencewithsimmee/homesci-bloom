@@ -31,4 +31,15 @@ void main(){
     final page=isolatedNotesPage(stored,15);
     expect(page,contains('<details><summary>Tap to learn</summary><p>Full explanation</p></details>'));
   });
+  test('notes document uses the available width without outer gutters',(){
+    final page=isolatedNotesPage('<body style="margin:40px;padding:20px"><p>Notes</p></body>',15);
+    expect(page,contains('width:100%;max-width:100%;margin:0!important;padding:0!important'));
+    expect(page,contains('overflow-y:auto!important'));
+    expect(page,contains("script-src 'none'"));
+  });
+  test('teacher prompt describes bilingual fluid and script-free notes',(){
+    for(final requirement in ['English and Hindi','280px','margin:0','vertical document scrolling','Do not use JavaScript','prefers-reduced-motion','cloud publishing']){
+      expect(appReadyNotesPrompt,contains(requirement));
+    }
+  });
 }
