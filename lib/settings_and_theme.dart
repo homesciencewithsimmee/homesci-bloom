@@ -261,35 +261,7 @@ class EnhancedSettingsScreen extends StatelessWidget {
                     },
                   ),
                   const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(
-                      Icons.notifications_active_rounded,
-                      color: Color(0xFF7E57C2),
-                    ),
-                    title: Text(
-                      hi
-                          ? 'प्रेरणादायक नोटिफिकेशन (हर 4 घंटे)'
-                          : 'Motivational Quotes (Every 4 Hours)',
-                    ),
-                    subtitle: Text(
-                      hi ? 'सुबह 6:00 से रात 12:00 बजे तक' : '6:00 AM to 12:00 Midnight',
-                    ),
-                    trailing: TextButton(
-                      onPressed: () async {
-                        await MotivationNotificationService.scheduleDailyQuotes(
-                          isHindi: hi,
-                        );
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Motivational quotes active ✨'),
-                            ),
-                          );
-                        }
-                      },
-                      child: Text(hi ? 'सक्रिय' : 'Enable'),
-                    ),
-                  ),
+                  MotivationReminderSetting(isHindi: hi),
                 ],
               ),
             ),

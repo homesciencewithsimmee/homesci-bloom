@@ -269,58 +269,13 @@ class AppUpdateHelper {
 }
 
 // ==========================================
-// 4. SMART 5-STAR RATE-US PROMPT (ONLY ON HIGH MOCK SCORES >= 70%!)
-// ==========================================
-
+// 4. OPTIONAL, NEUTRAL USER FEEDBACK
+// No score-gated or five-star solicitation.
 class SmartRatePrompt {
-  static const _key = 'simmee_rate_prompt_done_v1';
-
-  static Future<void> maybeShowAfterGoodScore(
-    BuildContext context, {
-    required int accuracyPercent,
-    required String storeUrl,
-    required bool isHindi,
+  static Future<void> maybeShowAfterGoodScore(BuildContext context, {
+    required int accuracyPercent, required String storeUrl, required bool isHindi,
   }) async {
-    if (accuracyPercent < 70) return;
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(_key) == true) return;
-    await prefs.setBool(_key, true);
-    if (!context.mounted) return;
-
-    final link = storeUrl.trim().isNotEmpty
-        ? storeUrl.trim()
-        : 'https://play.google.com/store/apps/details?id=com.homescibloom.homesci_bloom_net';
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(
-          isHindi ? '🎉 शानदार स्कोर ($accuracyPercent%)!' : '🎉 Amazing Score ($accuracyPercent%)!',
-        ),
-        content: Text(
-          isHindi
-              ? 'क्या आपको Home Science with Simmee पसंद आ रहा है? सिम्मी मैम को 5★ रेटिंग देकर हमारा उत्साह बढ़ाएं! 🌸'
-              : 'Loving Home Science with Simmee? Support Simmee Ma\'am by leaving a quick 5★ rating! 🌸',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(isHindi ? 'बाद में' : 'Maybe Later'),
-          ),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFC2185B),
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
-            },
-            icon: const Icon(Icons.star_rounded, color: Colors.amberAccent, size: 18),
-            label: Text(isHindi ? '5★ रेट करें' : 'Rate 5★ 🌸'),
-          ),
-        ],
-      ),
-    );
+    // Removed automatic rating requests. A future feedback link must be
+    // user-initiated and must not target students by test performance.
   }
 }

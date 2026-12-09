@@ -90,6 +90,30 @@ jobs:
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's|android:label="[^"]*"|android:label="Home Science with Simmee"|' "$MANIFEST"
           grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="upi" />\n        </intent>\n    </queries>\n    <application|' "$MANIFEST"
+          # flutter_local_notifications scheduled delivery and reboot recovery.
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          path = 'android/app/src/main/AndroidManifest.xml'
+          ns = 'http://schemas.android.com/apk/res/android'
+          ET.register_namespace('android', ns)
+          attr = '{' + ns + '}'
+          tree = ET.parse(path)
+          root = tree.getroot()
+          app = root.find('application')
+          for name in ('android.permission.POST_NOTIFICATIONS', 'android.permission.RECEIVE_BOOT_COMPLETED'):
+              if not any(e.get(attr + 'name') == name for e in root.findall('uses-permission')):
+                  root.insert(0, ET.Element('uses-permission', {attr + 'name': name}))
+          for name in ('ScheduledNotificationReceiver', 'ScheduledNotificationBootReceiver'):
+              qualified = 'com.dexterous.flutterlocalnotifications.' + name
+              if any(e.get(attr + 'name') == qualified for e in app.findall('receiver')):
+                  continue
+              rec = ET.SubElement(app, 'receiver', {attr + 'name': qualified, attr + 'exported': 'false'})
+              if name.endswith('BootReceiver'):
+                  intent = ET.SubElement(rec, 'intent-filter')
+                  for action in ('android.intent.action.BOOT_COMPLETED', 'android.intent.action.MY_PACKAGE_REPLACED', 'android.intent.action.QUICKBOOT_POWERON', 'com.htc.intent.action.QUICKBOOT_POWERON'):
+                      ET.SubElement(intent, 'action', {attr + 'name': action})
+          tree.write(path, encoding='unicode')
+          PY
           grep -q "resizeableActivity" "$MANIFEST" || sed -i 's|<application|<application android:resizeableActivity="true" android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true"|' "$MANIFEST"
 
           if [ -f "android/app/build.gradle.kts" ]; then

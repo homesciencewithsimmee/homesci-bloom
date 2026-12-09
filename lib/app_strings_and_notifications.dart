@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -113,6 +114,15 @@ class MotivationNotificationService {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
+  static const _enabledKey = 'simmee_reminders_opt_in_v2';
+  static Future<void> _queue = Future<void>.value();
+  static final ValueNotifier<String?> error = ValueNotifier(null);
+
+  static Future<T> _serialized<T>(Future<T> Function() task) {
+    final result = _queue.then((_) => task());
+    _queue = result.then<void>((_) {}, onError: (Object e, StackTrace s) {});
+    return result;
+  }
 
   static const List<String> _quotesEn = [
     'Good morning Scholar! 🌅 30 focused minutes right now brings your JRF dream closer!',
@@ -135,76 +145,155 @@ class MotivationNotificationService {
   static Future<void> init() async {
     if (_initialized) return;
     tzdata.initializeTimeZones();
+    // Explicit India study schedule. Device timezone selection is not yet supported.
     tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
-
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const settings = InitializationSettings(android: androidInit);
-    await _plugin.initialize(settings);
-
-    final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    await androidPlugin?.requestNotificationsPermission();
+    const settings = InitializationSettings(android: AndroidInitializationSettings('ic_launcher'));
+    if (await _plugin.initialize(settings) != true) {
+      throw StateError('Notification initialization failed.');
+    }
     _initialized = true;
   }
 
-  static Future<void> scheduleDailyQuotes({required bool isHindi}) async {
-    try {
-      await init();
-      await _plugin.cancelAll();
-
-      const slots = [
-        (6, 0),
-        (10, 0),
-        (14, 0),
-        (18, 0),
-        (22, 0),
-        (23, 59),
-      ];
-
-      final quotes = isHindi ? _quotesHi : _quotesEn;
-      final title = isHindi
-          ? 'होम साइंस विद सिम्मी 🌸'
-          : 'Home Science with Simmee 🌸';
-
-      const details = NotificationDetails(
-        android: AndroidNotificationDetails(
-          'simmee_daily_motivation',
-          'Daily Study Motivation',
-          channelDescription:
-              'Motivational study quotes every 4 hours (6 AM - 12 AM)',
-          importance: Importance.defaultImportance,
-          priority: Priority.defaultPriority,
-        ),
-      );
-
-      final now = tz.TZDateTime.now(tz.local);
-      for (int i = 0; i < slots.length; i++) {
-        final (hour, minute) = slots[i];
-        var scheduled = tz.TZDateTime(
-          tz.local,
-          now.year,
-          now.month,
-          now.day,
-          hour,
-          minute,
-        );
-        if (scheduled.isBefore(now)) {
-          scheduled = scheduled.add(const Duration(days: 1));
-        }
-        await _plugin.zonedSchedule(
-          100 + i,
-          title,
-          quotes[i % quotes.length],
-          scheduled,
-          details,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-          matchDateTimeComponents: DateTimeComponents.time,
-        );
-      }
-    } catch (_) {}
+  static Future<void> _cancelOwn() async {
+    for (var id = 100; id <= 105; id++) { await _plugin.cancel(id); }
   }
+
+  static Future<bool> isEnabled() async {
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool(_enabledKey) != true) return false;
+    await init();
+    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (await android?.areNotificationsEnabled() != true) return false;
+    final pending = await _plugin.pendingNotificationRequests();
+    final ids = pending.map((r) => r.id).toSet();
+    return [100,101,102,103].every(ids.contains);
+  }
+
+  // Migration removes only this feature's legacy notification IDs. No startup permission request.
+  static Future<void> cleanLegacyReminders() => _serialized(() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool(_enabledKey) != true) {
+        await init();
+        await _cancelOwn();
+      }
+    } catch (_) { error.value = 'Could not check old reminders. Open notification settings.'; }
+  });
+
+  static Future<bool> setEnabled(bool enabled, {required bool isHindi}) =>
+    _serialized(() async {
+      try {
+        error.value = null;
+        final p = await SharedPreferences.getInstance();
+        await init();
+        if (!enabled) {
+          if (!await p.setBool(_enabledKey, false)) throw StateError('Preference write failed.');
+          await _cancelOwn();
+          return true;
+        }
+        final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+        if (android == null || await android.requestNotificationsPermission() != true ||
+            await android.areNotificationsEnabled() != true) {
+          throw StateError('Notifications not permitted.');
+        }
+        await _schedule(isHindi);
+        if (!await p.setBool(_enabledKey, true)) throw StateError('Preference write failed.');
+        return true;
+      } catch (_) {
+        error.value = enabled ? 'Reminders could not be enabled. Check Android permissions.' :
+          'Reminders could not be fully disabled. Check Android settings.';
+        if (enabled) {
+          try { await _cancelOwn(); final p = await SharedPreferences.getInstance(); await p.setBool(_enabledKey, false); } catch (_) {}
+        }
+        return false;
+      }
+    });
+
+  static Future<void> scheduleDailyQuotes({required bool isHindi}) => _serialized(() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool(_enabledKey) != true) return;
+      await init();
+      final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      if (await android?.areNotificationsEnabled() != true) throw StateError('Permission unavailable.');
+      await _schedule(isHindi);
+      error.value = null;
+    } catch (_) { error.value = 'Could not refresh study reminders.'; }
+  });
+
+  static Future<void> _schedule(bool isHindi) async {
+    await _cancelOwn();
+    const hours = [6, 10, 14, 18];
+    final quotes = isHindi ? _quotesHi : _quotesEn;
+    final now = tz.TZDateTime.now(tz.local);
+    const details = NotificationDetails(android: AndroidNotificationDetails(
+      'simmee_daily_motivation', 'Daily Study Motivation',
+      channelDescription: 'Optional study reminders at 6 AM, 10 AM, 2 PM and 6 PM India time',
+      importance: Importance.defaultImportance, priority: Priority.defaultPriority));
+    for (var i = 0; i < hours.length; i++) {
+      var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, hours[i]);
+      if (!scheduled.isAfter(now)) {
+        scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day + 1, hours[i]);
+      }
+      await _plugin.zonedSchedule(100 + i, isHindi ? 'होम साइंस विद सिम्मी 🌸' : 'Home Science with Simmee 🌸',
+        quotes[i], scheduled, details, androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: DateTimeComponents.time);
+    }
+    final pending = await _plugin.pendingNotificationRequests();
+    if (![100,101,102,103].every((id) => pending.any((r) => r.id == id))) {
+      throw StateError('Schedule incomplete.');
+    }
+  }
+}
+
+class MotivationReminderSetting extends StatefulWidget {
+  final bool isHindi;
+  const MotivationReminderSetting({super.key, required this.isHindi});
+  @override
+  State<MotivationReminderSetting> createState() => _MotivationReminderSettingState();
+}
+
+class _MotivationReminderSettingState extends State<MotivationReminderSetting> with WidgetsBindingObserver {
+  bool _enabled = false, _busy = true;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_busy) _refresh();
+  }
+  Future<void> _refresh() async {
+    try { final enabled = await MotivationNotificationService.isEnabled();
+      if (mounted) setState(() => _enabled = enabled);
+    } catch (_) { if (mounted) setState(() => _enabled = false); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+  Future<void> _change(bool value) async {
+    setState(() => _busy = true);
+    final ok = await MotivationNotificationService.setEnabled(value, isHindi: widget.isHindi);
+    await _refresh();
+    if (mounted && !ok) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        MotivationNotificationService.error.value ?? 'Reminder settings could not be saved.')));
+    }
+  }
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<String?>(
+    valueListenable: MotivationNotificationService.error,
+    builder: (_, error, __) => SwitchListTile(
+      secondary: const Icon(Icons.notifications_active_outlined),
+      title: Text(widget.isHindi ? 'अध्ययन अनुस्मारक' : 'Study reminders'),
+      subtitle: Text(error ?? (widget.isHindi ? 'सुबह 6, 10, दोपहर 2 और शाम 6 बजे (IST)' : '6 AM, 10 AM, 2 PM, 6 PM (India time)')),
+      value: _enabled, onChanged: _busy ? null : _change));
 }
 
 // ==========================================

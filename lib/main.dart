@@ -45,9 +45,7 @@ Future<void> main() async {
   };
   await sessionController.load();
   cloud.sync();
-  MotivationNotificationService.scheduleDailyQuotes(
-    isHindi: sessionController.isHindi,
-  );
+  MotivationNotificationService.cleanLegacyReminders();
 
   runApp(
     ThemeModeScope(controller: themeController, child: CloudSyncScope(controller: cloud, child: ConfigScope(
@@ -163,10 +161,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      final hi = SessionScope.of(context).isHindi;
-      MotivationNotificationService.scheduleDailyQuotes(isHindi: hi);
-    }
     if (state == AppLifecycleState.resumed) {
       CloudSyncScope.of(context).sync();
       BillingScope.of(context).refreshAccountEntitlements();

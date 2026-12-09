@@ -231,6 +231,7 @@ class UserSessionController extends ChangeNotifier {
   }
 
   Future<void> _signOutAndReset() async {
+    await MotivationNotificationService.setEnabled(false, isHindi: _isHindi);
     _clearIdentity();
     await onAccountChanged?.call(null);
     notifyListeners();
@@ -1163,39 +1164,7 @@ class SettingsScreen extends StatelessWidget {
             Card(
               child: Column(
                 children: [
-                  ListTile(
-                    leading: const Icon(
-                      Icons.notifications_active_rounded,
-                      color: Color(0xFFC2185B),
-                    ),
-                    title: Text(
-                      hi
-                          ? 'प्रेरणादायक नोटिफिकेशन (हर 4 घंटे)'
-                          : 'Motivational Quotes (Every 4 Hours)',
-                    ),
-                    subtitle: Text(
-                      hi ? 'सुबह 6:00 से रात 12:00 बजे तक' : '6:00 AM to 12:00 Midnight',
-                    ),
-                    trailing: TextButton(
-                      onPressed: () async {
-                        await MotivationNotificationService.scheduleDailyQuotes(
-                          isHindi: hi,
-                        );
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                hi
-                                    ? 'नोटिफिकेशन सक्रिय किए गए ✨'
-                                    : 'Motivational notifications refreshed ✨',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                      child: Text(hi ? 'सक्रिय' : 'Enable'),
-                    ),
-                  ),
+                  MotivationReminderSetting(isHindi: hi),
                   const Divider(height: 1),
                   ListTile(
                     leading: const Icon(Icons.fact_check_rounded),
