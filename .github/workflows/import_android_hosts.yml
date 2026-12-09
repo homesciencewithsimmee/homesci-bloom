@@ -1,0 +1,57 @@
+name: Import inspected Android hosts (one-time)
+on:
+  pull_request:
+    branches: [main]
+    types: [synchronize, opened, reopened]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  migrate:
+    if: github.repository == 'homesciencewithsimmee/homesci-bloom' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/study-buddy-build-blocker'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+      - id: guard
+        name: Check migration not already applied
+        run: |
+          if test -d android && test -d android_teacher && test -f pubspec.lock; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.guard.outputs.needed == 'true'
+        with:
+          name: student-generated-project
+          repository: homesciencewithsimmee/homesci-bloom
+          run-id: 48351336546
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/student-host
+      - uses: actions/download-artifact@v4
+        if: steps.guard.outputs.needed == 'true'
+        with:
+          name: teacher-generated-project
+          repository: homesciencewithsimmee/homesci-bloom
+          run-id: 48351336592
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/teacher-host
+      - name: Validate and import exact artifacts
+        if: steps.guard.outputs.needed == 'true'
+        run: python3 tools/migrate_android_hosts.py "$RUNNER_TEMP/student-host" "$RUNNER_TEMP/teacher-host"
+      - name: Commit only inspected project infrastructure to repair branch
+        if: steps.guard.outputs.needed == 'true'
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git ls-remote origin refs/heads/fix/study-buddy-build-blocker | cut -f1)" = "$EXPECTED_HEAD"
+          git add android android_teacher .metadata assets/app_logo.png pubspec.yaml pubspec.lock
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Track validated Android hosts and locked Flutter dependencies (#10 #11 #15)"
+          git push origin HEAD:refs/heads/fix/study-buddy-build-blocker
