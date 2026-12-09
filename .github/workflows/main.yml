@@ -123,6 +123,9 @@ jobs:
           fi
 
           MANIFEST="android/app/src/main/AndroidManifest.xml"
+          # Keystore ciphertext must not be copied by Android backup.
+          sed -i 's/android:allowBackup="[^"]*"//g' "$MANIFEST"
+          sed -i 's|<application|<application android:allowBackup="false"|' "$MANIFEST"
           sed -i 's|android:label="[^"]*"|android:label="Home Science with Simmee"|' "$MANIFEST"
           grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="upi" />\n        </intent>\n    </queries>\n    <application|' "$MANIFEST"
           grep -q "resizeableActivity" "$MANIFEST" || sed -i 's|<application|<application android:resizeableActivity="true" android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true"|' "$MANIFEST"
@@ -138,6 +141,7 @@ jobs:
           flutter pub get
           dart test/practice_logic_check.dart
           node test/ranked_backend_check.js
+          node test/persistent_session_check.js
           flutter test test/practice_layout_test.dart test/study_buddy_test.dart test/bilingual_upload_test.dart test/floral_feedback_test.dart
           flutter build apk --release --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk

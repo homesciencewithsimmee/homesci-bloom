@@ -105,6 +105,8 @@ class UserSessionController extends ChangeNotifier {
   static const _langChosenKey = 'simmee_lang_chosen';
 
   Future<void> Function(String? email)? onAccountChanged;
+  bool initializing = true;
+  bool restoreFailed = false;
   String? _userGmail;
   String? _userName;
   String? _selectedBatchId;
@@ -137,13 +139,27 @@ class UserSessionController extends ChangeNotifier {
     _isHindi = false; _hasChosenLanguage = false;
   }
   Future<void> load() async {
-    _reset();
-    final account = await PilotBackend.restoreSession();
-    if (account != null) {
-      await loginWithGoogleAccount(account.email, account.displayName);
-    } else {
+    initializing = true;
+    restoreFailed = false;
+    notifyListeners();
+    try {
+      final account = await PilotBackend.restoreSession();
+      if (account != null) {
+        await loginWithGoogleAccount(account.email, account.displayName);
+      }
+    } catch (_) {
+      restoreFailed = true;
+    } finally {
+      initializing = false;
       notifyListeners();
     }
+  }
+  Future<void> sessionInvalidated() async {
+    _reset();
+    restoreFailed = false;
+    initializing = false;
+    notifyListeners();
+    await onAccountChanged?.call(null);
   }
   Future<void> loginWithGoogleAccount(String email, String? name) async {
     final normalized = email.trim().toLowerCase();
@@ -157,6 +173,7 @@ class UserSessionController extends ChangeNotifier {
     _selectedBatchTitle = prefs.getString(_key(_batchTitleKey));
     _isHindi = prefs.getBool(_key(_langKey)) ?? false;
     _hasChosenLanguage = prefs.getBool(_key(_langChosenKey)) ?? false;
+    restoreFailed = false;
     notifyListeners();
   }
   Future<void> selectBatch(BatchOption batch) async {
@@ -181,11 +198,19 @@ class UserSessionController extends ChangeNotifier {
     final p = await SharedPreferences.getInstance(); await p.remove(k1); await p.remove(k2);
   }
   Future<void> logout() async {
+    initializing = true;
     _reset();
-    final signOut = PilotBackend.signOut();
-    await onAccountChanged?.call(null);
+    restoreFailed = false;
     notifyListeners();
-    await signOut;
+    try {
+      await PilotBackend.signOut();
+      await onAccountChanged?.call(null);
+    } catch (_) {
+      restoreFailed = true;
+    } finally {
+      initializing = false;
+      notifyListeners();
+    }
   }
 
 }
@@ -492,6 +517,11 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
       final account = await PilotBackend.signIn();
       if (!mounted) return;
       await SessionScope.of(context).loginWithGoogleAccount(account.email, account.displayName);
+    } on PilotSessionException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.code == 'SESSION_BACKEND_SETUP_REQUIRED'
+          ? 'Session backend update is required before signing in.'
+          : 'Could not create your secure session. Please retry.')));
     } on GoogleSignInException catch (e) {
       if (mounted && e.code != GoogleSignInExceptionCode.canceled) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(

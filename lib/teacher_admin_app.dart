@@ -50,12 +50,22 @@ class _TeacherLoginGate extends StatefulWidget {
   State<_TeacherLoginGate> createState() => _TeacherLoginGateState();
 }
 class _TeacherLoginGateState extends State<_TeacherLoginGate> {
-  bool _busy = false, _allowed = false;
+  bool _busy = true, _allowed = false;
   String? _error;
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _login(restore: true); });
+    PilotBackend.onSessionInvalidated = () {
+      if (mounted) setState(() { _allowed = false; _error = 'Your session expired. Sign in again.'; });
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) { _busy = false; _login(restore: true); }
+    });
+  }
+  @override
+  void dispose() {
+    PilotBackend.onSessionInvalidated = null;
+    super.dispose();
   }
   Future<void> _login({bool restore = false}) async {
     if (_busy) return;
@@ -72,6 +82,9 @@ class _TeacherLoginGateState extends State<_TeacherLoginGate> {
         return;
       }
       setState(() => _allowed = true);
+    } on PilotSessionException catch (e) {
+      if (mounted) setState(() => _error = e.code == 'SESSION_BACKEND_SETUP_REQUIRED'
+        ? 'Session backend update required.' : 'Could not verify your session. Retry.');
     } catch (_) {
       if (mounted) setState(() => _error = 'Could not verify teacher access. Retry or choose your authorized account.');
     } finally {
@@ -81,9 +94,14 @@ class _TeacherLoginGateState extends State<_TeacherLoginGate> {
   @override
   Widget build(BuildContext context) {
     if (_allowed) return TeacherAdminHome(onSignOut: () async {
-      setState(() => _allowed = false);
-      await PilotBackend.signOut();
+      setState(() { _allowed = false; _busy = true; });
+      try { await PilotBackend.signOut(); }
+      catch (_) { if (mounted) setState(() => _error = 'Local sign-out could not be completed. Retry.'); }
+      finally { if (mounted) setState(() => _busy = false); }
     });
+    if (_busy) return const Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      CircularProgressIndicator(),SizedBox(height:16),Text('Checking teacher session…')
+    ])));
     return Scaffold(
       appBar: AppBar(title: const Text('Simmee Teacher • Test')),
       body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(

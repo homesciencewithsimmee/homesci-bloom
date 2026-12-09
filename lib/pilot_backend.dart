@@ -1,115 +1,126 @@
 import 'dart:convert';
+import 'dart:math';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Staging only. No API keys or privileged credentials belong in the APK.
+class PilotIdentity {
+  final String email;
+  final String? displayName;
+  const PilotIdentity(this.email,this.displayName);
+}
+class PilotSessionException implements Exception {
+  final String code;
+  const PilotSessionException(this.code);
+}
+
+/// Staging only. Google is invoked ONLY by an explicit sign-in button.
+/// A server-issued/verified bearer is kept in Android Keystore-backed storage.
 class PilotBackend {
   static const endpoint = 'https://script.google.com/macros/s/AKfycbw-LvtasW5B--xF0qQa70yhTlKgDs_-1Ioz33SAHtxax94zOpkKKkx9PJjWdRkr80Aq/exec';
   static const webClientId = '678623794666-vkghfidbgc0413n5anl973ofqij4i87e.apps.googleusercontent.com';
-  static const _signedOutKey = 'google_session_explicit_logout_v1';
-  static const _accountHintKey = 'google_session_account_hint_v1';
+  static const _signedOutKey='google_session_explicit_logout_v1';
+  static const _sessionKey='simmee_verified_session_v1';
+  static const _storage=FlutterSecureStorage();
   static Future<void>? _initialization;
-  static GoogleSignInAccount? _account;
-  static Future<GoogleSignInAccount?>? _restoring;
-  static int _generation = 0;
-  static String? get email => _account?.email.toLowerCase();
-  static bool get signedIn => _account != null;
+  static PilotIdentity? _account;
+  static String? _token;
+  static int _generation=0;
+  static void Function()? onSessionInvalidated;
+  static String? get email=>_account?.email;
+  static bool get signedIn=>_account!=null && _token!=null;
 
   static Future<void> _initialize() =>
-      _initialization ??= GoogleSignIn.instance.initialize(serverClientId: webClientId);
+      _initialization ??= GoogleSignIn.instance.initialize(serverClientId:webClientId);
 
-  static bool _usable(GoogleSignInAccount account) {
-    final token = account.authentication.idToken;
-    return token != null && token.isNotEmpty;
+  static String _randomToken() {
+    final random=Random.secure();
+    return base64Url.encode(List<int>.generate(32,(_)=>random.nextInt(256))).replaceAll('=','');
   }
-
-  // This is only an expiry hint for refreshing the Google credential.
-  // The backend, not the APK, verifies the token and authorizes requests.
-  static bool _expiresSoon(String token) {
-    try {
-      final parts = token.split('.');
-      final claims = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1])))) as Map;
-      final expiry = claims['exp'] as num;
-      return expiry <= DateTime.now().millisecondsSinceEpoch ~/ 1000 + 120;
-    } catch (_) { return true; }
-  }
-
-  static Future<GoogleSignInAccount?> restoreSession() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(_signedOutKey) == true) return null;
-    if (_account != null && _usable(_account!) && !_expiresSoon(_account!.authentication.idToken!)) {
-      return _account;
+  static PilotIdentity _identity(Map<String,dynamic> data) {
+    final email=data['email'];
+    if(data['ok']!=true||email is! String||email.isEmpty||!email.contains('@')) {
+      throw PilotSessionException(data['error']?.toString()??'SESSION_CHECK_FAILED');
     }
-    final pending = _restoring;
-    if (pending != null) return pending;
-    final generation = _generation;
-    final expected = email ?? prefs.getString(_accountHintKey);
-    final future = _restore(expected, generation);
-    _restoring = future;
-    try { return await future; }
-    finally { if (identical(_restoring, future)) _restoring = null; }
+    return PilotIdentity(email.trim().toLowerCase(),data['name'] is String?data['name'] as String:null);
   }
-
-  static Future<GoogleSignInAccount?> _restore(String? expected, int generation) async {
-    try {
-      await _initialize();
-      final future = GoogleSignIn.instance.attemptLightweightAuthentication();
-      // The Android APK returns a Future. Do not assume a saved email is proof
-      // of a signed-in account on platforms where the operation is event-only.
-      if (future == null) return null;
-      final account = await future;
-      if (generation != _generation || account == null || !_usable(account)) return null;
-      if (expected != null && account.email.toLowerCase() != expected) return null;
-      final prefs = await SharedPreferences.getInstance();
-      if (generation != _generation || prefs.getBool(_signedOutKey) == true) return null;
-      await prefs.setString(_accountHintKey, account.email.toLowerCase());
-      if (generation != _generation) return null;
-      _account = account;
-      return account;
-    } catch (_) { return null; }
+  static Future<void> _clearLocal() async {
+    final p=await SharedPreferences.getInstance();
+    if(!await p.setBool(_signedOutKey,true)) throw const PilotSessionException('LOCAL_LOGOUT_FAILED');
+    await _storage.delete(key:_sessionKey);
+    await p.remove('google_session_account_hint_v1');
   }
-
-  static Future<GoogleSignInAccount> signIn() async {
-    final generation = ++_generation;
+  static Future<PilotIdentity?> restoreSession() async {
+    final generation=_generation;
+    if(signedIn)return _account;
+    final p=await SharedPreferences.getInstance();
+    if(p.getBool(_signedOutKey)==true)return null;
+    final token=await _storage.read(key:_sessionKey);
+    if(token==null||token.isEmpty)return null;
+    final data=await _request({'action':'session_check','sessionToken':token});
+    if(generation!=_generation)return null;
+    if(data['error']=='SESSION_INVALID') {
+      await _clearLocal();
+      return null;
+    }
+    if(data['error']=='AUTH_FAILED'||data['error']=='UNKNOWN_ACTION') {
+      // An older deployment is not proof that a previously stored session expired.
+      throw const PilotSessionException('SESSION_BACKEND_SETUP_REQUIRED');
+    }
+    final identity=_identity(data);
+    if(generation!=_generation)return null;
+    _token=token;_account=identity;
+    return identity;
+  }
+  static Future<PilotIdentity> signIn() async {
+    final generation=++_generation;
     await _initialize();
-    final account = await GoogleSignIn.instance.authenticate();
-    if (!_usable(account)) throw StateError('Google ID token unavailable.');
-    if (generation != _generation) throw StateError('Account changed.');
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_accountHintKey, account.email.toLowerCase());
-    if (generation != _generation) throw StateError('Account changed.');
-    await prefs.setBool(_signedOutKey, false);
-    if (generation != _generation) throw StateError('Account changed.');
-    _account = account;
-    return account;
+    final google=await GoogleSignIn.instance.authenticate();
+    final idToken=google.authentication.idToken;
+    if(idToken==null||idToken.isEmpty)throw const PilotSessionException('GOOGLE_TOKEN_MISSING');
+    final token=_randomToken();
+    final data=await _request({'action':'session_issue','idToken':idToken,'newSessionToken':token});
+    if(data['error']=='UNKNOWN_ACTION')throw const PilotSessionException('SESSION_BACKEND_SETUP_REQUIRED');
+    final identity=_identity(data);
+    if(identity.email!=google.email.toLowerCase()||generation!=_generation) {
+      throw const PilotSessionException('ACCOUNT_CHANGED');
+    }
+    final p=await SharedPreferences.getInstance();
+    // Write the secure bearer before enabling automatic restoration.
+    await _storage.write(key:_sessionKey,value:token);
+    if(generation!=_generation)throw const PilotSessionException('ACCOUNT_CHANGED');
+    if(!await p.setBool(_signedOutKey,false))throw const PilotSessionException('SESSION_SAVE_FAILED');
+    if(generation!=_generation)throw const PilotSessionException('ACCOUNT_CHANGED');
+    _token=token;_account=identity;
+    return identity;
   }
-
   static Future<void> signOut() async {
     ++_generation;
-    _account = null;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_signedOutKey, true);
-      await prefs.remove(_accountHintKey);
-    } finally {
-      try { await _initialize(); await GoogleSignIn.instance.signOut(); } catch (_) {}
+    final token=_token;
+    _token=null;_account=null;
+    // Local logout takes precedence, including when there is no network.
+    await _clearLocal();
+    if(token!=null) {
+      try {await _request({'action':'session_logout','sessionToken':token}).timeout(const Duration(seconds:8));}
+      catch (_) {} // Offline server revocation is best effort; local credential is deleted.
     }
+    try {await _initialize();await GoogleSignIn.instance.signOut();}catch(_){}
   }
-
-  static Future<Map<String, dynamic>> post(Map<String, dynamic> body) async {
-    final original = _account;
-    final generation = _generation;
-    if (original == null) throw StateError('Sign in with Google first.');
-    var token = original.authentication.idToken;
-    if (token == null || token.isEmpty || _expiresSoon(token)) {
-      final restored = await restoreSession();
-      if (restored == null || restored.id != original.id || generation != _generation) {
-        throw StateError('Google session needs to be restored. Please retry.');
-      }
-      token = restored.authentication.idToken;
-    }
-    if (token == null || token.isEmpty || _expiresSoon(token)) throw StateError('Google login expired. Please reconnect.');
+  static Future<void> _invalidate(int generation) async {
+    if(generation!=_generation)return;
+    ++_generation;_token=null;_account=null;
+    try {await _clearLocal();} finally {onSessionInvalidated?.call();}
+  }
+  static Future<Map<String,dynamic>> post(Map<String,dynamic> body) async {
+    final token=_token, generation=_generation;
+    if(token==null||_account==null)throw const PilotSessionException('SIGN_IN_REQUIRED');
+    final data=await _request({...body,'sessionToken':token});
+    if(generation!=_generation||_token!=token)throw const PilotSessionException('ACCOUNT_CHANGED');
+    if(data['error']=='SESSION_INVALID')await _invalidate(generation);
+    return data;
+  }
+  static Future<Map<String,dynamic>> _request(Map<String,dynamic> body) async {
     // Always send credentials only to this explicit, trusted staging endpoint.
     // Apps Script ContentService responds using a GET redirect, never resend the POST.
     final client = http.Client();
@@ -117,7 +128,7 @@ class PilotBackend {
       final request = http.Request('POST', Uri.parse(endpoint))
         ..followRedirects = false
         ..headers['Content-Type'] = 'text/plain; charset=utf-8'
-        ..body = jsonEncode({...body, 'idToken': token});
+        ..body = jsonEncode(body);
       final streamed = await client.send(request).timeout(const Duration(seconds: 35));
       var response = await http.Response.fromStream(streamed).timeout(const Duration(seconds: 35));
       if ([301, 302, 303].contains(response.statusCode)) {
@@ -129,7 +140,7 @@ class PilotBackend {
       }
       if (response.statusCode != 200) throw StateError('Backend unavailable.');
       final result = jsonDecode(response.body) as Map<String, dynamic>;
-      if (generation != _generation || _account?.id != original.id) throw StateError('Account changed during request.');
+
       return result;
     } finally {
       client.close();

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'animations.dart';
 import 'app_strings_and_notifications.dart';
 import 'auth_and_batch_screens.dart';
+import 'pilot_backend.dart';
 import 'lecture_screen.dart';
 import 'models_and_data.dart';
 import 'premium_store.dart';
@@ -36,7 +37,7 @@ Future<void> main() async {
 
   await configController.load();
   await appController.load();
-  await sessionController.load();
+  PilotBackend.onSessionInvalidated = () { sessionController.sessionInvalidated(); };
   await billingController.init();
 
   // Auto-sync latest Design, Tabs, Videos, Notes, PYQs & Mocks on every launch!
@@ -107,8 +108,21 @@ class HomeScienceWithSimmeeApp extends StatelessWidget {
   }
 }
 
-class RootFlowGate extends StatelessWidget {
+class RootFlowGate extends StatefulWidget {
   const RootFlowGate({super.key});
+  @override
+  State<RootFlowGate> createState() => _RootFlowGateState();
+}
+class _RootFlowGateState extends State<RootFlowGate> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final session = SessionScope.of(context);
+      if (session.initializing && !session.isLoggedIn) session.load();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +130,21 @@ class RootFlowGate extends StatelessWidget {
     Widget screen;
     String keyName;
 
-    if (!session.isLoggedIn) {
+    if (session.initializing) {
+      screen = const Scaffold(body: Center(child: Column(mainAxisSize:MainAxisSize.min,children:[
+        CircularProgressIndicator(),SizedBox(height:16),Text('Restoring your study session…')
+      ])));
+      keyName = 'restoring';
+    } else if (session.restoreFailed) {
+      screen = Scaffold(body: Center(child: Padding(padding:const EdgeInsets.all(24),child:
+        Column(mainAxisSize:MainAxisSize.min,children:[
+          const Text('Your session could not be checked. Connect to the internet and retry.'),
+          const SizedBox(height:12),
+          FilledButton(onPressed:session.load,child:const Text('Retry session')),
+          TextButton(onPressed:session.logout,child:const Text('Sign out')),
+        ]))));
+      keyName = 'restore-error';
+    } else if (!session.isLoggedIn) {
       screen = const GoogleLoginScreen();
       keyName = 'login';
     } else if (!session.hasSelectedBatch) {
