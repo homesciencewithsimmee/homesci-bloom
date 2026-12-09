@@ -1,10 +1,11 @@
 name: homesci_bloom_net
 description: Home Science with Simmee - UGC NET Home Science Complete App.
 publish_to: 'none'
-version: 5.0.0+5
+version: 6.2.0+5
 
 environment:
-  sdk: '>=3.5.0 <4.0.0'
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.0'
 
 dependencies:
   flutter:
@@ -14,11 +15,19 @@ dependencies:
   shared_preferences: ^2.3.2
   http: ^1.2.2
   url_launcher: ^6.3.1
+  package_info_plus: 10.2.2
   google_sign_in: ^7.2.0
   flutter_local_notifications: ^18.0.1
   timezone: ^0.10.0
   file_picker: ^13.0.0
   syncfusion_flutter_pdf: ^35.2.15
 
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
 flutter:
   uses-material-design: true
+
+  assets:
+    - assets/app_logo.png

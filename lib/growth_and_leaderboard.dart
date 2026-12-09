@@ -1,33 +1,11 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_and_batch_screens.dart';
 import 'remote_app_config.dart';
 
 class GrowthApi {
-  static Future<Map<String, dynamic>> _post(
-    String url,
-    Map<String, dynamic> body,
-  ) async {
-    final clean = url.trim();
-    if (clean.isEmpty) return {'ok': false};
-    var res = await http
-        .post(
-          Uri.parse(clean),
-          headers: const {'Content-Type': 'text/plain; charset=utf-8'},
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 302 ||
-        res.statusCode == 301 ||
-        res.statusCode == 303) {
-      final loc = res.headers['location'];
-      if (loc != null && loc.isNotEmpty) {
-        res = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 20));
-      }
-    }
-    return jsonDecode(res.body) as Map<String, dynamic>;
+  // Do not send email-only identities, PINs or client-computed scores.
+  static Future<Map<String, dynamic>> _post(String url, Map<String, dynamic> body) async {
+    throw StateError('Secure leaderboard backend is not configured.');
   }
 
   /// Registers student login & automatically syncs any Premium Packs unlocked by Simmee Ma'am!
@@ -45,15 +23,9 @@ class GrowthApi {
         'batch': batch,
       });
       if (data['ok'] == true) {
-        final packs = List<String>.from(data['unlockedPacks'] ?? []);
-        if (packs.isNotEmpty) {
-          final prefs = await SharedPreferences.getInstance();
-          final current =
-              (prefs.getStringList('bloom_unlocked_packs') ?? []).toSet();
-          current.addAll(packs);
-          await prefs.setStringList('bloom_unlocked_packs', current.toList());
-        }
-        return packs;
+        // Email-only responses are not proof of ownership or entitlement.
+        // Ignore these grants until a verified backend is implemented.
+        return [];
       }
     } catch (_) {}
     return [];
@@ -90,8 +62,8 @@ class GrowthApi {
               .map((e) => Map<String, dynamic>.from(e)),
         );
       }
-    } catch (_) {}
-    return [];
+    } catch (_) { throw StateError('Leaderboard unavailable.'); }
+    throw StateError('Leaderboard unavailable.');
   }
 
   static Future<Map<String, dynamic>?> fetchTeacherStudents(
@@ -138,6 +110,7 @@ class LeaderboardScreen extends StatefulWidget {
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
   bool _loading = true;
+  String? _error;
   List<Map<String, dynamic>> _entries = [];
 
   @override
@@ -147,14 +120,16 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     final url = ConfigScope.of(context).doubtApiUrl;
-    setState(() => _loading = true);
-    final list = await GrowthApi.fetchLeaderboard(url);
-    if (mounted) {
-      setState(() {
-        _entries = list;
-        _loading = false;
-      });
+    setState(() { _loading = true; _entries = []; _error = null; });
+    try {
+      final list = await GrowthApi.fetchLeaderboard(url);
+      if (mounted) setState(() => _entries = list);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Leaderboard unavailable until secure score verification is configured.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -179,6 +154,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         top: false,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
+            : _error != null ? Center(child: Text(_error!, textAlign: TextAlign.center))
             : _entries.isEmpty
                 ? Center(
                     child: Text(
@@ -263,7 +239,7 @@ class TeacherStudentsTab extends StatefulWidget {
 }
 
 class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
-  String _pin = 'simmee2026';
+  final String _pin = '';
   String _packId = 'homesci_complete_jrf_combo';
   bool _loading = false;
   int _total = 0, _today = 0;
@@ -276,19 +252,24 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
     _init();
   }
 
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _init() async {
-    final p = await SharedPreferences.getInstance();
-    _pin = p.getString('simmee_teacher_pin') ?? 'simmee2026';
-    _refresh();
+    // Legacy PIN authentication disabled pending verified teacher backend.
   }
 
   Future<void> _refresh() async {
-    if (widget.apiUrl.trim().isEmpty) return;
+    if (_pin.isEmpty || widget.apiUrl.trim().isEmpty) return;
     setState(() => _loading = true);
     final res = await GrowthApi.fetchTeacherStudents(widget.apiUrl, _pin);
     if (mounted) {
       setState(() {
         _loading = false;
+        _students = []; _total = 0; _today = 0;
         if (res != null) {
           _total = res['totalStudents'] ?? 0;
           _today = res['activeToday'] ?? 0;
@@ -302,6 +283,7 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
   }
 
   Future<void> _unlockNow() async {
+    if (_pin.isEmpty) return;
     final em = _emailCtrl.text.trim().toLowerCase();
     if (em.isEmpty) return;
     setState(() => _loading = true);
@@ -330,6 +312,7 @@ class _TeacherStudentsTabState extends State<TeacherStudentsTab> {
 
   @override
   Widget build(BuildContext context) {
+    if (_pin.isEmpty) return const Center(child: Text('Secure teacher backend authorization required.'));
     if (widget.apiUrl.trim().isEmpty) {
       return const Center(
         child: Padding(

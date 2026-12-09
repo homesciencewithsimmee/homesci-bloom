@@ -1,0 +1,15 @@
+# Flutter/Dart generated outputs and machine-specific state
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+coverage/
+.idea/
+*.iml
+*.apk
+*.aab
+**/local.properties
+**/key.properties
+**/*.keystore
+**/*.jks

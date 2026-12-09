@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
+import 'question_validation.dart';
 
 class McqBulkParser {
   static final _devanagari = RegExp(r'[\u0900-\u097F]');
@@ -13,7 +14,8 @@ B) Steaming / भाप से पकाना
 C) Open boiling / खुले में उबालना
 D) Roasting / भूनना
 Ans: B
-Year: UGC NET 2024
+Year: UGC NET June 2024 (example only — verify actual session)
+Source: [official question paper reference]
 Exp: Steaming avoids direct water contact, preserving Vitamin C and B-complex.
 व्याख्या: भाप से पकाने में भोजन सीधे पानी के संपर्क में नहीं आता, जिससे विटामिन सुरक्षित रहते हैं।
 
@@ -37,7 +39,9 @@ B) [English Option B] / [Hindi Option B]
 C) [English Option C] / [Hindi Option C]
 D) [English Option D] / [Hindi Option D]
 Ans: [A/B/C/D]
-Year: [Exam Year if PYQ, else omit]
+Year: [Verified exam month and year if PYQ; otherwise omit]
+Source: [Official question paper / answer-key reference; never invent]
+For assertion-reason or matching questions use structured JSON preserving assertion, reason or matchRows and all answer options.
 Exp: [Short English Explanation]
 व्याख्या: [Short Hindi Explanation]
 ''';
@@ -91,8 +95,25 @@ Exp: [Short English Explanation]
     required String rawText,
     required String topicId,
     required bool isPyq,
-    String defaultYearTag = 'UGC NET PYQ',
+    String defaultYearTag = '',
+    List<String>? rejected,
   }) {
+    // Structured JSON retains assertion/reason and matching table fields.
+    if (rawText.trimLeft().startsWith('[')) {
+      final decoded = jsonDecode(rawText);
+      if (decoded is! List) throw const FormatException('Expected JSON question array.');
+      final result = <Map<String,dynamic>>[];
+      for (final item in decoded) {
+        try {
+          final row = Map<String,dynamic>.from(item as Map);
+          validateQuestion(row);
+          if (isPyq && !hasPyqSource(row)) throw const FormatException('PYQ session and source required.');
+          row['id'] = '${topicId}_${isPyq ? 'pyq' : 'mock'}_${stableQuestionId({...row, 'id': null})}';
+          result.add(row);
+        } catch (_) { rejected?.add('Invalid structured question or missing PYQ source.'); }
+      }
+      return result;
+    }
     // Normalize lines & split inline A) ... B) ... C) ... D) ... from PDFs
     final normalized = rawText.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
     final rawLines = normalized.split('\n');
@@ -115,50 +136,55 @@ Exp: [Short English Explanation]
     }
 
     final results = <Map<String, dynamic>>[];
-    final baseTime = DateTime.now().millisecondsSinceEpoch;
 
     String qEn = '';
     String qHi = '';
     final optsEn = <String>['', '', '', ''];
     final optsHi = <String>['', '', '', ''];
-    int correctIdx = 0;
+    int? correctIdx;
     String expEn = '';
     String expHi = '';
     String yearTag = '';
+    String sourceReference = '';
     int lastOptIndex = -1;
     bool inExp = false;
 
     void flushQuestion() {
-      final filledCount = optsEn.where((o) => o.isNotEmpty).length;
       if (qEn.isEmpty && qHi.isNotEmpty) qEn = qHi;
-      if (qEn.isEmpty || filledCount < 2) return;
-
-      final finalOptsEn = List.generate(
-        4,
-        (i) => optsEn[i].isNotEmpty ? optsEn[i] : 'Option ${String.fromCharCode(65 + i)}',
-      );
-      final hasHiOpts = optsHi.where((o) => o.isNotEmpty).length >= 2;
+      if (qEn.isEmpty) return;
+      if (!validChoices(optsEn) || correctIdx == null ||
+          RegExp(r'assertion|reason\s*:|match\s+(?:the|list)|list\s*[-–]?\s*(?:I|II|1|2)\b|अभिकथन|सूची', caseSensitive: false).hasMatch(qEn)) {
+        rejected?.add('Incomplete question, missing answer or structured format required: $qEn');
+        return;
+      }
+      if (optsHi.any((s) => s.isNotEmpty) && !validChoices(optsHi)) {
+        rejected?.add('Incomplete Hindi options: $qEn'); return;
+      }
+      final finalOptsEn = List<String>.of(optsEn);
+      final hasHiOpts = optsHi.every((o) => o.isNotEmpty);
 
       final obj = <String, dynamic>{
-        'id': '${topicId}_${isPyq ? 'pyq' : 'mock'}_${baseTime}_${results.length}',
         'type': 'mcq',
         'question': qEn,
         'options': finalOptsEn,
-        'correctIndex': correctIdx.clamp(0, 3),
+        'correctIndex': correctIdx,
         'explanation':
-            expEn.isNotEmpty ? expEn : (expHi.isNotEmpty ? expHi : 'Refer to lecture notes.'),
+            expEn,
       };
       if (qHi.isNotEmpty) obj['questionHi'] = qHi;
       if (hasHiOpts) {
         obj['optionsHi'] = List.generate(
           4,
-          (i) => optsHi[i].isNotEmpty ? optsHi[i] : finalOptsEn[i],
+          (i) => optsHi[i],
         );
       }
       if (expHi.isNotEmpty) obj['explanationHi'] = expHi;
       if (isPyq) {
-        obj['yearTag'] = yearTag.isNotEmpty ? yearTag : defaultYearTag;
+        obj['yearTag'] = yearTag;
+        obj['sourceReference'] = sourceReference;
+        if (!hasPyqSource(obj)) { rejected?.add('PYQ exam session and source required: $qEn'); return; }
       }
+      obj['id'] = '${topicId}_${isPyq ? 'pyq' : 'mock'}_${stableQuestionId(obj)}';
       results.add(obj);
     }
 
@@ -169,10 +195,11 @@ Exp: [Short English Explanation]
         optsEn[i] = '';
         optsHi[i] = '';
       }
-      correctIdx = 0;
+      correctIdx = null;
       expEn = '';
       expHi = '';
       yearTag = '';
+      sourceReference = '';
       lastOptIndex = -1;
       inExp = false;
     }
@@ -191,7 +218,7 @@ Exp: [Short English Explanation]
       caseSensitive: false,
     );
     final ansRe = RegExp(
-      r'^(?:Ans|Answer|Correct|Key|उत्तर)\s*[:\.\-]?\s*\(?([A-Da-d1-4])\)?',
+      r'^(?:Ans|Answer|Correct|Key|उत्तर)\s*[:.\-]?\s*\(?([A-Da-d1-4])\)?\s*[.]?\s*$',
       caseSensitive: false,
     );
     final yearRe = RegExp(
@@ -221,6 +248,9 @@ Exp: [Short English Explanation]
         continue;
       }
 
+      final sourceMatch = RegExp(r'^Source\s*:\s*(.+)$', caseSensitive: false).firstMatch(line);
+      if (sourceMatch != null && qEn.isNotEmpty) { sourceReference = sourceMatch.group(1)!.trim(); continue; }
+      if (RegExp(r'^(?:Ans|Answer|Correct|Key|उत्तर)\s*:', caseSensitive: false).hasMatch(line)) { correctIdx = null; continue; }
       // 2. Year Tag line
       final yrM = yearRe.firstMatch(line);
       if (yrM != null && qEn.isNotEmpty) {
@@ -285,8 +315,7 @@ Exp: [Short English Explanation]
 
       // 7. New Question Start (Q1. / 1. / Question 1:)
       final qM = qStartRe.firstMatch(line);
-      final hasEnoughOpts = optsEn.where((o) => o.isNotEmpty).length >= 2;
-      if (qM != null && (qEn.isEmpty || hasEnoughOpts || line.toUpperCase().startsWith('Q'))) {
+      if (qM != null) {
         if (qEn.isNotEmpty) {
           flushQuestion();
           resetCurrent();
@@ -310,7 +339,9 @@ Exp: [Short English Explanation]
             expEn = expEn.isEmpty ? line : '$expEn $line';
           }
         } else if (lastOptIndex >= 0 && _devanagari.hasMatch(line)) {
-          optsHi[lastOptIndex] = line;
+          optsHi[lastOptIndex] = '${optsHi[lastOptIndex]} $line'.trim();
+        } else if (lastOptIndex >= 0) {
+          optsEn[lastOptIndex] = '${optsEn[lastOptIndex]} $line'.trim();
         } else if (lastOptIndex == -1 && _devanagari.hasMatch(line)) {
           qHi = qHi.isEmpty ? line : '$qHi $line';
         } else if (lastOptIndex == -1) {

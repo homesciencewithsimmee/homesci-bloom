@@ -56,6 +56,36 @@ class _TeacherDesignTabState extends State<TeacherDesignTab> {
     _tSerHi = TextEditingController(text: c.tabSeriesHi);
   }
 
+  @override
+  void didUpdateWidget(covariant TeacherDesignTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final c = widget.config;
+    if (_nameEn.text != c.appNameEn && oldWidget.config.appNameEn != c.appNameEn) _nameEn.text = c.appNameEn;
+    if (_nameHi.text != c.appNameHi && oldWidget.config.appNameHi != c.appNameHi) _nameHi.text = c.appNameHi;
+    if (_annEn.text != c.announcementEn && oldWidget.config.announcementEn != c.announcementEn) _annEn.text = c.announcementEn;
+    if (_annHi.text != c.announcementHi && oldWidget.config.announcementHi != c.announcementHi) _annHi.text = c.announcementHi;
+    if (_upi.text != c.upiId && oldWidget.config.upiId != c.upiId) _upi.text = c.upiId;
+    if (_doubtUrl.text != c.doubtApiUrl && oldWidget.config.doubtApiUrl != c.doubtApiUrl) _doubtUrl.text = c.doubtApiUrl;
+    if (_latestVer.text != c.latestAppVersion && oldWidget.config.latestAppVersion != c.latestAppVersion) _latestVer.text = c.latestAppVersion;
+    if (_updUrl.text != c.updateUrl && oldWidget.config.updateUrl != c.updateUrl) _updUrl.text = c.updateUrl;
+    if (_tHomeEn.text != c.tabHomeEn && oldWidget.config.tabHomeEn != c.tabHomeEn) _tHomeEn.text = c.tabHomeEn;
+    if (_tHomeHi.text != c.tabHomeHi && oldWidget.config.tabHomeHi != c.tabHomeHi) _tHomeHi.text = c.tabHomeHi;
+    if (_tCutEn.text != c.tabCutoffEn && oldWidget.config.tabCutoffEn != c.tabCutoffEn) _tCutEn.text = c.tabCutoffEn;
+    if (_tCutHi.text != c.tabCutoffHi && oldWidget.config.tabCutoffHi != c.tabCutoffHi) _tCutHi.text = c.tabCutoffHi;
+    if (_tPracEn.text != c.tabPracticeEn && oldWidget.config.tabPracticeEn != c.tabPracticeEn) _tPracEn.text = c.tabPracticeEn;
+    if (_tPracHi.text != c.tabPracticeHi && oldWidget.config.tabPracticeHi != c.tabPracticeHi) _tPracHi.text = c.tabPracticeHi;
+    if (_tSerEn.text != c.tabSeriesEn && oldWidget.config.tabSeriesEn != c.tabSeriesEn) _tSerEn.text = c.tabSeriesEn;
+    if (_tSerHi.text != c.tabSeriesHi && oldWidget.config.tabSeriesHi != c.tabSeriesHi) _tSerHi.text = c.tabSeriesHi;
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_nameEn, _nameHi, _annEn, _annHi, _upi, _doubtUrl, _latestVer, _updUrl, _tHomeEn, _tHomeHi, _tCutEn, _tCutHi, _tPracEn, _tPracHi, _tSerEn, _tSerHi]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
   void _emit({
     String? primaryHex,
     String? secondaryHex,
@@ -259,6 +289,12 @@ class _TeacherCustomTabsTabState extends State<TeacherCustomTabsTab> {
   final _cEn = TextEditingController(), _cHi = TextEditingController();
   String _iconKey = 'star';
 
+  @override
+  void dispose() {
+    for (final c in [_tEn, _tHi, _cEn, _cHi]) { c.dispose(); }
+    super.dispose();
+  }
+
   Future<void> _pickFileForTab(bool isHi) async {
     final file = await FilePicker.pickFile(
       type: FileType.custom,
@@ -267,6 +303,7 @@ class _TeacherCustomTabsTabState extends State<TeacherCustomTabsTab> {
     if (file == null) return;
     final bytes = await file.readAsBytes();
     final text = utf8.decode(bytes, allowMalformed: true);
+    if (!mounted) return;
     setState(() {
       if (isHi) {
         _cHi.text = text;

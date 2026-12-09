@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'account_storage.dart';
+import 'oauth_config.dart';
 import 'animations.dart';
 import 'app_strings_and_notifications.dart';
 
@@ -93,30 +95,32 @@ List<BatchOption> getDynamicUgcNetBatches() {
 // ==========================================
 
 class UserSessionController extends ChangeNotifier {
-  // Optional: Paste your Google Cloud Web Client ID here once you link Firebase/Google Cloud
-  static const String googleServerClientId = '';
+  static const String googleServerClientId =
+      String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
 
-  static const _emailKey = 'simmee_user_gmail';
-  static const _nameKey = 'simmee_user_name';
   static const _batchIdKey = 'simmee_batch_id';
   static const _batchTitleKey = 'simmee_batch_title';
   static const _langKey = 'simmee_lang_is_hi';
   static const _langChosenKey = 'simmee_lang_chosen';
 
+  String? _accountId;
   String? _userGmail;
   String? _userName;
   String? _selectedBatchId;
   String? _selectedBatchTitle;
   bool _isHindi = false;
   bool _hasChosenLanguage = false;
+  bool _changingAccount = false;
+  Future<void>? _googleInit;
+  Future<void> Function(String?)? onAccountChanged;
 
+  String? get accountId => _accountId;
   String? get userGmail => _userGmail;
   String? get selectedBatchId => _selectedBatchId;
   String? get selectedBatchTitle => _selectedBatchTitle;
   bool get isHindi => _isHindi;
   bool get hasChosenLanguage => _hasChosenLanguage;
-
-  bool get isLoggedIn => _userGmail != null && _userGmail!.isNotEmpty;
+  bool get isLoggedIn => _accountId != null && _userGmail != null;
   bool get hasSelectedBatch =>
       _selectedBatchTitle != null && _selectedBatchTitle!.isNotEmpty;
 
@@ -129,72 +133,141 @@ class UserSessionController extends ChangeNotifier {
     return raw[0].toUpperCase() + raw.substring(1);
   }
 
+  // Do not restore an authenticated session from locally stored email.
   Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    _userGmail = prefs.getString(_emailKey);
-    _userName = prefs.getString(_nameKey);
-    _selectedBatchId = prefs.getString(_batchIdKey);
-    _selectedBatchTitle = prefs.getString(_batchTitleKey);
-    _isHindi = prefs.getBool(_langKey) ?? false;
-    _hasChosenLanguage = prefs.getBool(_langChosenKey) ?? false;
-    notifyListeners();
+    await onAccountChanged?.call(null);
   }
 
-  Future<void> loginWithGoogleAccount(String email, String? name) async {
-    _userGmail = email.trim().toLowerCase();
-    _userName = name?.trim();
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_emailKey, _userGmail!);
-    if (_userName != null && _userName!.isNotEmpty) {
-      await prefs.setString(_nameKey, _userName!);
+  Future<void> initializeGoogle() async {
+    if (!hasGoogleOAuthClientId(googleServerClientId)) {
+      throw const GoogleOAuthNotConfigured();
+    }
+    try {
+      await (_googleInit ??= GoogleSignIn.instance.initialize(
+        serverClientId: googleServerClientId,
+      ));
+    } catch (_) {
+      _googleInit = null;
+      rethrow;
+    }
+  }
+
+  Future<void> signIn() async {
+    if (_changingAccount) throw StateError('Account change in progress.');
+    _changingAccount = true;
+    try {
+      await initializeGoogle();
+      final account = await GoogleSignIn.instance.authenticate();
+      // An actual Google SDK result is required. Backend verification is separate.
+      if (account.id.isEmpty || account.email.trim().isEmpty ||
+          (account.authentication.idToken ?? '').isEmpty) {
+        throw StateError('Google did not return an authenticated account.');
+      }
+      final id = account.id;
+      final prefs = await SharedPreferences.getInstance();
+      await onAccountChanged?.call(id);
+      _accountId = id;
+      _userGmail = account.email.trim().toLowerCase();
+      _userName = account.displayName?.trim();
+      _selectedBatchId = prefs.getString(accountStorageKey(id, _batchIdKey));
+      _selectedBatchTitle = prefs.getString(accountStorageKey(id, _batchTitleKey));
+      _isHindi = prefs.getBool(accountStorageKey(id, _langKey)) ?? false;
+      _hasChosenLanguage =
+          prefs.getBool(accountStorageKey(id, _langChosenKey)) ?? false;
+      notifyListeners();
+    } catch (_) {
+      _clearIdentity();
+      await onAccountChanged?.call(null);
+      notifyListeners();
+      rethrow;
+    } finally {
+      _changingAccount = false;
     }
   }
 
   Future<void> selectBatch(BatchOption batch) async {
+    final id = _accountId;
+    if (id == null) return;
     _selectedBatchId = batch.id;
     _selectedBatchTitle = batch.titleEn;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_batchIdKey, batch.id);
-    await prefs.setString(_batchTitleKey, batch.titleEn);
+    await prefs.setString(accountStorageKey(id, _batchIdKey), batch.id);
+    await prefs.setString(accountStorageKey(id, _batchTitleKey), batch.titleEn);
   }
 
   Future<void> setLanguage(bool hindi) async {
+    final id = _accountId;
+    if (id == null) return;
     _isHindi = hindi;
     _hasChosenLanguage = true;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_langKey, hindi);
-    await prefs.setBool(_langChosenKey, true);
-    MotivationNotificationService.scheduleDailyQuotes(isHindi: hindi);
+    await prefs.setBool(accountStorageKey(id, _langKey), hindi);
+    await prefs.setBool(accountStorageKey(id, _langChosenKey), true);
+    if (_accountId == id) {
+      MotivationNotificationService.scheduleDailyQuotes(isHindi: hindi);
+    }
   }
 
   Future<void> clearBatchForSwitch() async {
+    final id = _accountId;
+    if (id == null) return;
     _selectedBatchId = null;
     _selectedBatchTitle = null;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_batchIdKey);
-    await prefs.remove(_batchTitleKey);
+    await prefs.remove(accountStorageKey(id, _batchIdKey));
+    await prefs.remove(accountStorageKey(id, _batchTitleKey));
   }
 
-  Future<void> logout() async {
-    try {
-      await GoogleSignIn.instance.signOut();
-    } catch (_) {}
+  void _clearIdentity() {
+    _accountId = null;
     _userGmail = null;
     _userName = null;
     _selectedBatchId = null;
     _selectedBatchTitle = null;
+    _isHindi = false;
     _hasChosenLanguage = false;
+  }
+
+  Future<void> _signOutAndReset() async {
+    await MotivationNotificationService.setEnabled(false, isHindi: _isHindi);
+    _clearIdentity();
+    await onAccountChanged?.call(null);
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_emailKey);
-    await prefs.remove(_nameKey);
-    await prefs.remove(_batchIdKey);
-    await prefs.remove(_batchTitleKey);
-    await prefs.remove(_langChosenKey);
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
+  }
+
+  Future<void> logout() async {
+    if (_changingAccount) return;
+    _changingAccount = true;
+    try {
+      await _signOutAndReset();
+    } finally {
+      _changingAccount = false;
+    }
+  }
+
+  Future<void> deleteLocalAccount() async {
+    final id = _accountId;
+    if (id == null || _changingAccount) return;
+    _changingAccount = true;
+    try {
+      // Prevent a new login from racing with deletion of this account.
+      await _signOutAndReset();
+      final prefs = await SharedPreferences.getInstance();
+      final prefix = accountStoragePrefix(id);
+      for (final key in prefs.getKeys().where((k) => k.startsWith(prefix)).toList()) {
+        if (!await prefs.remove(key)) {
+          throw StateError('Some local data could not be deleted.');
+        }
+      }
+    } finally {
+      _changingAccount = false;
+    }
   }
 }
 
@@ -491,108 +564,30 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
     super.dispose();
   }
 
-  /// Directly triggers Android's native Google Account Selection sheet!
   Future<void> _signInWithNativeGooglePicker() async {
+    if (_connecting) return;
     HapticFeedback.lightImpact();
     setState(() => _connecting = true);
     try {
-      await GoogleSignIn.instance.initialize(
-        serverClientId: UserSessionController.googleServerClientId.isEmpty
-            ? null
-            : UserSessionController.googleServerClientId,
-      );
-      final account = await GoogleSignIn.instance.authenticate();
-      if (!mounted) return;
-      await SessionScope.of(context)
-          .loginWithGoogleAccount(account.email, account.displayName);
+      await SessionScope.of(context).signIn();
+    } on GoogleOAuthNotConfigured {
+      if (mounted) _showLoginError(configurationMissing: true);
     } on GoogleSignInException catch (e) {
-      if (!mounted) return;
-      setState(() => _connecting = false);
-      if (e.code == GoogleSignInExceptionCode.canceled) return;
-      // Fallback only if Google Cloud SHA-1 isn't linked yet during local APK testing
-      _showQuickTestFallback(
-        'Google Account Picker needs Firebase/Google Cloud SHA-1 linked for Play Store. For testing right now, continue with your Gmail:',
-      );
+      if (mounted) _showLoginError(cancelled: e.code == GoogleSignInExceptionCode.canceled);
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _connecting = false);
-      _showQuickTestFallback(
-        'Link Google Cloud SHA-1 to enable 1-tap Google Account Picker. For testing right now, choose a Gmail:',
-      );
+      if (mounted) _showLoginError();
+    } finally {
+      if (mounted) setState(() => _connecting = false);
     }
   }
 
-  void _showQuickTestFallback(String note) {
-    final ctrl = TextEditingController();
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          18,
-          20,
-          MediaQuery.of(ctx).viewInsets.bottom + 22,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                GoogleGIcon(size: 22),
-                SizedBox(width: 8),
-                Text(
-                  'Choose Google Account',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              note,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: ctrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: InputDecoration(
-                labelText: 'Gmail Address',
-                hintText: 'student@gmail.com',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFC2185B),
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                ),
-                onPressed: () async {
-                  final mail = ctrl.text.trim().isEmpty
-                      ? 'scholar@gmail.com'
-                      : ctrl.text.trim();
-                  Navigator.pop(ctx);
-                  await SessionScope.of(context)
-                      .loginWithGoogleAccount(mail, null);
-                },
-                child: const Text('Continue'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  void _showLoginError({bool configurationMissing = false, bool cancelled = false}) {
+    final message = configurationMissing
+      ? 'Google sign-in is not configured for this build. Contact the app developer. / इस बिल्ड में Google लॉगिन कॉन्फ़िगर नहीं है।'
+      : cancelled
+        ? 'Sign-in cancelled or unavailable. If this keeps happening, contact support. / लॉगिन रद्द हुआ या उपलब्ध नहीं है।'
+        : 'Google sign-in could not be completed. Retry or contact support. / Google लॉगिन पूरा नहीं हुआ।';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -647,7 +642,7 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'Complete 10-Unit Video Lectures, Interactive Notes,\nTimed Mock Tests & Previous Year Questions',
+                  'Complete 13-Section Video Lectures, Interactive Notes,\nTimed Mock Tests & Previous Year Questions',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13.5,
@@ -1171,39 +1166,7 @@ class SettingsScreen extends StatelessWidget {
             Card(
               child: Column(
                 children: [
-                  ListTile(
-                    leading: const Icon(
-                      Icons.notifications_active_rounded,
-                      color: Color(0xFFC2185B),
-                    ),
-                    title: Text(
-                      hi
-                          ? 'प्रेरणादायक नोटिफिकेशन (हर 4 घंटे)'
-                          : 'Motivational Quotes (Every 4 Hours)',
-                    ),
-                    subtitle: Text(
-                      hi ? 'सुबह 6:00 से रात 12:00 बजे तक' : '6:00 AM to 12:00 Midnight',
-                    ),
-                    trailing: TextButton(
-                      onPressed: () async {
-                        await MotivationNotificationService.scheduleDailyQuotes(
-                          isHindi: hi,
-                        );
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                hi
-                                    ? 'नोटिफिकेशन सक्रिय किए गए ✨'
-                                    : 'Motivational notifications refreshed ✨',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                      child: Text(hi ? 'सक्रिय' : 'Enable'),
-                    ),
-                  ),
+                  MotivationReminderSetting(isHindi: hi),
                   const Divider(height: 1),
                   ListTile(
                     leading: const Icon(Icons.fact_check_rounded),

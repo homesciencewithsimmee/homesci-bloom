@@ -1,11 +1,5 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-
-Map<String, dynamic> _decodeCfgBg(String body) =>
-    jsonDecode(body) as Map<String, dynamic>;
 
 Color parseHexColor(String? hex, Color fallback) {
   if (hex == null || hex.isEmpty) return fallback;
@@ -99,7 +93,7 @@ class RemoteAppConfig {
     this.tabPracticeHi = 'अभ्यास',
     this.tabSeriesEn = 'Test Series',
     this.tabSeriesHi = 'टेस्ट सीरीज़',
-    this.upiId = 'simmee@upi',
+    this.upiId = '',
     this.doubtApiUrl = '',
     this.latestAppVersion = '6.2',
     this.updateUrl =
@@ -171,7 +165,7 @@ class RemoteAppConfig {
         tabPracticeHi: j['tabPracticeHi'] ?? 'अभ्यास',
         tabSeriesEn: j['tabSeriesEn'] ?? 'Test Series',
         tabSeriesHi: j['tabSeriesHi'] ?? 'टेस्ट सीरीज़',
-        upiId: j['upiId'] ?? 'simmee@upi',
+        upiId: j['upiId'] ?? '',
         doubtApiUrl: j['doubtApiUrl'] ?? '',
         latestAppVersion: (j['latestAppVersion'] ?? '6.2').toString(),
         updateUrl: (j['updateUrl'] ??
@@ -186,42 +180,12 @@ class RemoteAppConfig {
 }
 
 class RemoteConfigController extends ChangeNotifier {
-  static const _cacheKey = 'simmee_cached_app_config_v1';
-  static const _liveUrl =
-      'https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json';
-
   RemoteAppConfig _config = const RemoteAppConfig();
   RemoteAppConfig get config => _config;
 
-  Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_cacheKey);
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        _config = RemoteAppConfig.fromJson(jsonDecode(raw));
-        notifyListeners();
-      } catch (_) {}
-    }
-  }
-
-  Future<void> syncFromCloud() async {
-    try {
-      final res = await http
-          .get(
-            Uri.parse('$_liveUrl?v=${DateTime.now().millisecondsSinceEpoch}'),
-            headers: const {'Cache-Control': 'no-cache'},
-          )
-          .timeout(const Duration(seconds: 12));
-      if (res.statusCode != 200) return;
-      final decoded = await compute(_decodeCfgBg, res.body);
-      final cfgMap = decoded['appConfig'];
-      if (cfgMap is Map<String, dynamic>) {
-        _config = RemoteAppConfig.fromJson(cfgMap);
-        notifyListeners();
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_cacheKey, jsonEncode(cfgMap));
-      }
-    } catch (_) {}
+  void applyConfig(RemoteAppConfig config) {
+    _config = config;
+    notifyListeners();
   }
 }
 

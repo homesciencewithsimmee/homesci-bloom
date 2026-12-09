@@ -53,8 +53,14 @@ class _FeminineSplashScreenState extends State<FeminineSplashScreen>
     );
 
     Future.delayed(const Duration(milliseconds: 2100), () {
-      if (mounted) setState(() => _showApp = true);
+      if (mounted) { _haloCtrl.stop(); setState(() => _showApp = true); }
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) { _entryCtrl.stop(); _haloCtrl.stop(); _showApp = true; }
   }
 
   @override
@@ -582,10 +588,20 @@ class _FloatingLotusAccentState extends State<FloatingLotusAccent>
     _ctrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2400),
-    )..repeat(reverse: true);
+    );
     _float = Tween<double>(begin: -3.0, end: 3.0).animate(
       CurvedAnimation(parent: _ctrl, curve: Curves.easeInOutSine),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) || !TickerMode.of(context)) {
+      _ctrl.stop();
+    } else if (!_ctrl.isAnimating) {
+      _ctrl.repeat(reverse: true);
+    }
   }
 
   @override
@@ -654,7 +670,17 @@ class _FeminineVideoFrameState extends State<FeminineVideoFrame>
     _shimmerCtrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 5),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) || !TickerMode.of(context)) {
+      _shimmerCtrl.stop();
+    } else if (!_shimmerCtrl.isAnimating) {
+      _shimmerCtrl.repeat();
+    }
   }
 
   @override
@@ -813,7 +839,17 @@ class _UpcomingLectureAnimationState extends State<UpcomingLectureAnimation>
     _ctrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2800),
-    )..repeat(reverse: true);
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) || !TickerMode.of(context)) {
+      _ctrl.stop();
+    } else if (!_ctrl.isAnimating) {
+      _ctrl.repeat(reverse: true);
+    }
   }
 
   @override

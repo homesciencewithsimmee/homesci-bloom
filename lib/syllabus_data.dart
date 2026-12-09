@@ -1,35 +1,13 @@
 import 'package:flutter/material.dart';
 import 'models_and_data.dart';
 
-String _enNotes(String code, String title, String desc) => '''
-  <div style="background:#FFF0F5; border-left:4px solid #C2185B; padding:12px; border-radius:10px; margin-bottom:14px;">
-    <strong style="color:#880E4F;">Topic $code: $title</strong><br/>$desc
-  </div>
-  <h3 style="color:#6A1B9A;">Key Exam Focus Areas</h3>
-  <ul>
-    <li>Revise core concepts, definitions, and classifications covered under <strong>$title</strong>.</li>
-    <li>Practice Match-the-Following, Assertion-Reason, and sequence questions from this topic.</li>
-  </ul>
-  <details style="background:#F3E5F5; padding:12px; border-radius:10px; margin-top:10px;">
-    <summary style="font-weight:bold; color:#4A148C;">Tap to Reveal Revision Tip</summary>
-    <p style="margin-top:8px;">Make sure you revise every sub-point mentioned in the syllabus: <em>$desc</em></p>
-  </details>
-''';
+String _enNotes(String code, String title, String desc) =>
+    '<h3>Course outline: $code $title</h3><p>$desc</p>'
+    '<p>Detailed study notes are not yet available.</p>';
 
-String _hiNotes(String code, String titleHi, String desc) => '''
-  <div style="background:#FFF0F5; border-left:4px solid #C2185B; padding:12px; border-radius:10px; margin-bottom:14px;">
-    <strong style="color:#880E4F;">टॉपिक $code: $titleHi</strong><br/>$desc
-  </div>
-  <h3 style="color:#6A1B9A;">परीक्षा के मुख्य बिंदु</h3>
-  <ul>
-    <li><strong>$titleHi</strong> के अंतर्गत मुख्य परिभाषाओं, सिद्धांतों और वर्गीकरण को अच्छी तरह दोहराएं।</li>
-    <li>इस टॉपिक से सूची मिलान और अभिकथन-कारण प्रश्नों का नियमित अभ्यास करें।</li>
-  </ul>
-  <details style="background:#F3E5F5; padding:12px; border-radius:10px; margin-top:10px;">
-    <summary style="font-weight:bold; color:#4A148C;">रिवीज़न ट्रिक देखने के लिए टैप करें</summary>
-    <p style="margin-top:8px;">पाठ्यक्रम के सभी उप-बिंदुओं का क्रमबद्ध अध्ययन करें।</p>
-  </details>
-''';
+String _hiNotes(String code, String titleHi, String desc) =>
+    '<h3>पाठ्यक्रम रूपरेखा: $code $titleHi</h3>'
+    '<p>विस्तृत हिंदी अध्ययन सामग्री अभी उपलब्ध नहीं है।</p>';
 
 SubTopic _sub({
   required String id,
@@ -49,73 +27,16 @@ SubTopic _sub({
     title: title,
     titleHi: titleHi,
     description: desc,
-    videos: videos ??
-        [
-          VideoItem(
-            title: 'Part 1: $title',
-            youtubeVideoId: 'kKKM8Y-u7ds', // Replace with your YouTube Video ID
-            duration: '20:10',
-          ),
-          VideoItem(
-            title: 'Part 2: Revision & Exam Questions',
-            youtubeVideoId: 'i7idZfS8t8w', // Replace with your YouTube Video ID
-            duration: '14:25',
-          ),
-        ],
+    videos: videos ?? const [],
     notesContent: notesEn ?? _enNotes(code, title, desc),
     notesContentHi: notesHi ?? _hiNotes(code, titleHi, desc),
-    mockQuestions: mocks ??
-        [
-          QuizQuestion(
-            id: '${id}_m1',
-            type: QuestionType.assertionReason,
-            question: 'Read the following statements regarding "$title":',
-            questionHi: '"$titleHi" के संदर्भ में निम्नलिखित कथन पढ़ें:',
-            assertion:
-                'Thorough preparation of $title strengthens conceptual accuracy in Home Science Paper II.',
-            assertionHi:
-                '$titleHi की गहन तैयारी गृह विज्ञान पेपर II में सटीकता बढ़ाती है।',
-            reason:
-                'UGC NET tests both theoretical depth and applied understanding across all syllabus units.',
-            reasonHi:
-                'UGC NET सभी यूनिट्स में सैद्धांतिक और व्यावहारिक समझ दोनों की जांच करता है।',
-            options: const [
-              'Both (A) and (R) are true and (R) is the correct explanation of (A)',
-              'Both (A) and (R) are true but (R) is NOT the correct explanation of (A)',
-              '(A) is true but (R) is false',
-              '(A) is false but (R) is true',
-            ],
-            optionsHi: const [
-              '(A) और (R) दोनों सत्य हैं तथा (R), (A) की सही व्याख्या है',
-              '(A) और (R) दोनों सत्य हैं परंतु (R), (A) की सही व्याख्या नहीं है',
-              '(A) सत्य है परंतु (R) असत्य है',
-              '(A) असत्य है परंतु (R) सत्य है',
-            ],
-            correctIndex: 0,
-            explanation: 'Both statements accurately reflect the Home Science Paper II exam pattern.',
-            explanationHi: 'दोनों कथन गृह विज्ञान पेपर II परीक्षा पैटर्न के अनुरूप हैं।',
-          ),
-        ],
-    pyqQuestions: pyqs ??
-        [
-          QuizQuestion(
-            id: '${id}_p1',
-            yearTag: 'UGC NET PYQ',
-            type: QuestionType.mcq,
-            question: 'Which topic covers: "$desc"?',
-            questionHi: '"$desc" किस टॉपिक के अंतर्गत पढ़ाया जाता है?',
-            options: [title, 'Unrelated General Topic', 'None of the above', 'Only Practical Lab'],
-            optionsHi: [titleHi, 'असंबंधित सामान्य विषय', 'उपरोक्त में से कोई नहीं', 'केवल प्रैक्टिकल लैब'],
-            correctIndex: 0,
-            explanation: 'This forms the core syllabus coverage of $code $title.',
-            explanationHi: 'यह $code $titleHi के मुख्य पाठ्यक्रम का हिस्सा है।',
-          ),
-        ],
+    mockQuestions: mocks ?? const [],
+    pyqQuestions: pyqs ?? const [],
   );
 }
 
 // ==========================================
-// COMPLETE ACTUAL SYLLABUS: 13 UNITS & 59 TOPICS (FROM YOUR PDF!)
+// INTERNAL COURSE STRUCTURE: 13 SECTIONS; OFFICIAL UGC MAPPING PENDING
 // ==========================================
 
 final List<SyllabusUnit> actualHomeScienceUnits = [
@@ -191,11 +112,9 @@ final List<SyllabusUnit> actualHomeScienceUnits = [
             explanation: 'Cereals supply energy, pulses supply plant protein, milk supplies calcium, and fruits/vegetables supply protective micronutrients.',
             explanationHi: 'अनाज ऊर्जा, दालें वनस्पति प्रोटीन, दूध कैल्शियम और फल-सब्जियाँ सुरक्षात्मक विटामिन-खनिज प्रदान करते हैं।',
           ),
-        ],
-        pyqs: const [
           QuizQuestion(
             id: 'u1_s1_p1',
-            yearTag: 'UGC NET PYQ',
+            yearTag: 'Practice question — source unverified',
             type: QuestionType.mcq,
             question: 'Which food group is primarily classified as "Protective Foods" in a balanced diet?',
             questionHi: 'संतुलित आहार में किस खाद्य समूह को मुख्य रूप से "सुरक्षात्मक भोजन" कहा जाता है?',

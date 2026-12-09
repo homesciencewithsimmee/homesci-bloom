@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// Responsive breakpoints & spacing for ALL screen sizes:
@@ -8,6 +9,7 @@ class AppResponsive {
   static bool isLargeTablet(double w) => w >= 900;
 
   static int studioColumns(double w) {
+    if (w < 340) return 1;
     if (w >= 920) return 4;
     if (w >= 600) return 3;
     return 2;
@@ -82,7 +84,7 @@ class ResponsiveVideoStudyLayout extends StatelessWidget {
                 ),
               ),
               AnimatedPadding(
-                duration: const Duration(milliseconds: 240),
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 240),
                 curve: Curves.easeOutCubic,
                 padding: EdgeInsets.only(left: isFullScreenStudy ? 0 : leftW),
                 child: studyPanel,
@@ -92,25 +94,19 @@ class ResponsiveVideoStudyLayout extends StatelessWidget {
         }
 
         // Portrait phones, portrait tablets & split-screen multi-window
-        final naturalH = ((w - 32) * 9 / 16) + 58;
-        final maxAllowedH = (h * 0.42).clamp(155.0, 340.0);
-        final finalVideoH = naturalH > maxAllowedH ? maxAllowedH : naturalH;
-        final maxVideoW = (((finalVideoH - 58) * 16 / 9) + 32).clamp(220.0, w);
+        final naturalH = (math.max(0.0, w - 32) * 9 / 16) + 58;
+        // On very short windows prioritize study controls; never exceed constraints.
+        final finalVideoH = h < 320 || w < 180 ? 0.0 : math.min(naturalH, math.min(h * .38, 340.0));
+        final maxVideoW = math.min(w, math.max(0.0, ((finalVideoH - 58) * 16 / 9) + 32));
 
         return Stack(
           children: [
             Align(
               alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: maxVideoW,
-                  maxHeight: finalVideoH,
-                ),
-                child: videoFrame,
-              ),
+              child: Offstage(offstage: finalVideoH == 0, child: SizedBox(width: maxVideoW, height: finalVideoH, child: SingleChildScrollView(child: videoFrame))),
             ),
             AnimatedPadding(
-              duration: const Duration(milliseconds: 240),
+              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 240),
               curve: Curves.easeOutCubic,
               padding: EdgeInsets.only(top: isFullScreenStudy ? 0 : finalVideoH),
               child: studyPanel,

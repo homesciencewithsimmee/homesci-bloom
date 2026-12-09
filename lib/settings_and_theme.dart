@@ -106,11 +106,11 @@ class EnhancedSettingsScreen extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(hi ? 'खाता और डेटा हटाएं?' : 'Delete Account & Data?'),
+        title: Text(hi ? 'खाता और डेटा हटाएं?' : "Delete this account's local data?"),
         content: Text(
           hi
-              ? 'यह आपके फ़ोन से आपकी सभी पढ़ाई की प्रगति, मॉक स्कोर, सेव टॉपिक्स और लॉगिन डेटा को स्थायी रूप से हटा देगा।'
-              : 'This will permanently erase all your local study progress, mock history, bookmarks, and sign you out of this device.',
+              ? 'इस खाते का स्थानीय डेटा हटेगा और आप साइन आउट होंगे। सर्वर का डेटा हटाने के लिए सहायता से संपर्क करें।'
+              : 'This removes this account’s saved study progress, mock history, bookmarks and local receipts from this device and signs you out. It does not delete server records or your Google account. Contact support for server data deletion.',
         ),
         actions: [
           TextButton(
@@ -126,15 +126,22 @@ class EnhancedSettingsScreen extends StatelessWidget {
       ),
     );
     if (ok != true || !context.mounted) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-    await session.logout();
+    try {
+      await session.deleteLocalAccount();
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Local deletion could not be completed. Contact support.'),
+        ));
+      }
+      return;
+    }
     if (context.mounted) {
       Navigator.of(context).popUntil((r) => r.isFirst);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            hi ? 'खाता और डेटा हटा दिया गया।' : 'Account & local data deleted.',
+            hi ? 'स्थानीय डेटा हटा दिया गया। सर्वर डेटा के लिए अलग अनुरोध करें।' : 'Local data deleted. Server deletion must be requested separately.',
           ),
         ),
       );
@@ -254,35 +261,7 @@ class EnhancedSettingsScreen extends StatelessWidget {
                     },
                   ),
                   const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(
-                      Icons.notifications_active_rounded,
-                      color: Color(0xFF7E57C2),
-                    ),
-                    title: Text(
-                      hi
-                          ? 'प्रेरणादायक नोटिफिकेशन (हर 4 घंटे)'
-                          : 'Motivational Quotes (Every 4 Hours)',
-                    ),
-                    subtitle: Text(
-                      hi ? 'सुबह 6:00 से रात 12:00 बजे तक' : '6:00 AM to 12:00 Midnight',
-                    ),
-                    trailing: TextButton(
-                      onPressed: () async {
-                        await MotivationNotificationService.scheduleDailyQuotes(
-                          isHindi: hi,
-                        );
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Motivational quotes active ✨'),
-                            ),
-                          );
-                        }
-                      },
-                      child: Text(hi ? 'सक्रिय' : 'Enable'),
-                    ),
-                  ),
+                  MotivationReminderSetting(isHindi: hi),
                 ],
               ),
             ),
@@ -324,7 +303,7 @@ class EnhancedSettingsScreen extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.delete_forever_rounded, color: Colors.red),
                     title: Text(
-                      hi ? 'मेरा खाता और डेटा हटाएं' : 'Delete My Account & Data',
+                      hi ? 'मेरा खाता और डेटा हटाएं' : 'Delete My Local Account Data',
                       style: const TextStyle(
                         color: Colors.red,
                         fontWeight: FontWeight.w600,

@@ -1,8 +1,5 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 class LiveDoubtRecord {
   final String id, date, studentEmail, topic, question, aiAnswer, teacherReply, status;
@@ -32,30 +29,11 @@ class LiveDoubtRecord {
 }
 
 class AiDoubtApi {
+  // Refuse all legacy email/PIN requests until verified backend authentication
+  // and a trusted endpoint are configured.
   static Future<Map<String, dynamic>> _postGas(
-    String url,
-    Map<String, dynamic> body,
-  ) async {
-    final cleanUrl = url.trim();
-    if (cleanUrl.isEmpty) {
-      return {'ok': false, 'error': 'Doubt service URL not set yet.'};
-    }
-    var res = await http
-        .post(
-          Uri.parse(cleanUrl),
-          headers: const {'Content-Type': 'text/plain; charset=utf-8'},
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 25));
-    if (res.statusCode == 302 ||
-        res.statusCode == 301 ||
-        res.statusCode == 303) {
-      final loc = res.headers['location'];
-      if (loc != null && loc.isNotEmpty) {
-        res = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 25));
-      }
-    }
-    return jsonDecode(res.body) as Map<String, dynamic>;
+      String url, Map<String, dynamic> body) async {
+    throw StateError('Secure doubt service is not configured.');
   }
 
   static Future<String> askAi({
@@ -64,22 +42,12 @@ class AiDoubtApi {
     required String question,
     required bool isHindi,
   }) async {
-    try {
-      final data = await _postGas(url, {
-        'action': 'ask_ai',
-        'topic': topic,
-        'question': question,
-        'isHindi': isHindi,
-      });
-      if (data['ok'] == true && data['answer'] != null) {
-        return data['answer'].toString();
-      }
-      return data['error']?.toString() ?? 'Could not get an answer right now.';
-    } catch (_) {
-      return isHindi
-          ? 'नेटवर्क धीमा है। कृपया पुनः प्रयास करें या सिम्मी मैम को भेजें।'
-          : 'Network issue. Please try again or tap "Send to Simmee Ma\'am".';
-    }
+    final data = await _postGas(url, {
+      'action': 'ask_ai', 'topicId': topic, 'question': question, 'isHindi': isHindi,
+    });
+    if (data['ok'] == true && data['answer'] is String &&
+        (data['answer'] as String).trim().isNotEmpty) return data['answer'] as String;
+    throw StateError('Doubt service unavailable.');
   }
 
   static Future<bool> submitToTeacher({
@@ -119,8 +87,8 @@ class AiDoubtApi {
             .map((e) => LiveDoubtRecord.fromJson(Map<String, dynamic>.from(e)))
             .toList();
       }
-    } catch (_) {}
-    return [];
+    } catch (_) { throw StateError('Doubt history unavailable.'); }
+    throw StateError('Doubt history unavailable.');
   }
 
   static Future<bool> replyToDoubt({
@@ -151,6 +119,7 @@ class StudentAiDoubtSheet extends StatefulWidget {
   final String apiUrl;
   final String studentEmail;
   final String topicTag;
+  final String topicId;
   final Color accentColor;
   final bool isHindi;
 
@@ -159,6 +128,7 @@ class StudentAiDoubtSheet extends StatefulWidget {
     required this.apiUrl,
     required this.studentEmail,
     required this.topicTag,
+    required this.topicId,
     required this.accentColor,
     required this.isHindi,
   });
@@ -172,15 +142,15 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
   bool _askingAi = false, _sendingToMaam = false, _loadingReplies = false;
   bool _sentToMaam = false;
   bool _onlyThisTopic = true; // Strictly isolates doubts per unit/topic!
-  String? _aiReply;
+  String? _aiReply, _aiError, _historyError;
   String _lastQuestion = '';
   List<LiveDoubtRecord> _allMyDoubts = [];
 
   List<LiveDoubtRecord> get _visibleDoubts {
     if (!_onlyThisTopic) return _allMyDoubts;
-    final target = widget.topicTag.trim().toLowerCase();
+    final target = widget.topicId;
     return _allMyDoubts
-        .where((d) => d.topic.trim().toLowerCase() == target)
+        .where((d) => d.topic == target)
         .toList();
   }
 
@@ -193,7 +163,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
   @override
   void didUpdateWidget(covariant StudentAiDoubtSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.topicTag != widget.topicTag) {
+    if (oldWidget.topicId != widget.topicId || oldWidget.studentEmail != widget.studentEmail) {
       _aiReply = null;
       _sentToMaam = false;
       _qCtrl.clear();
@@ -218,73 +188,46 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
   }
 
   Future<void> _askBot() async {
-    final q = _qCtrl.text.trim();
-    if (q.isEmpty) return;
-    FocusScope.of(context).unfocus();
-    final replyInHindi = _looksLikeHindi(q) || widget.isHindi;
-
-    setState(() {
-      _askingAi = true;
-      _aiReply = null;
-      _sentToMaam = false;
-      _lastQuestion = q;
-    });
-    final ans = await AiDoubtApi.askAi(
-      url: widget.apiUrl,
-      topic: widget.topicTag,
-      question: q,
-      isHindi: replyInHindi,
-    );
-    if (mounted) {
-      setState(() {
-        _askingAi = false;
-        _aiReply = ans;
-      });
+    final q = _qCtrl.text.trim(), topic = widget.topicId;
+    if (q.isEmpty || _askingAi) return;
+    setState(() { _askingAi = true; _aiReply = null; _aiError = null; _lastQuestion = q; _sentToMaam = false; });
+    try {
+      final ans = await AiDoubtApi.askAi(url: widget.apiUrl, topic: topic, question: q,
+        isHindi: _looksLikeHindi(q) || widget.isHindi);
+      if (mounted && widget.topicId == topic && _qCtrl.text.trim() == q) {
+        setState(() => _aiReply = ans);
+      }
+    } catch (_) {
+      if (mounted && widget.topicId == topic) setState(() => _aiError =
+        'Secure AI service unavailable. Please contact support.');
+    } finally {
+      if (mounted) setState(() => _askingAi = false);
     }
   }
 
   Future<void> _sendToMaam() async {
-    final q = _lastQuestion.isNotEmpty ? _lastQuestion : _qCtrl.text.trim();
-    if (q.isEmpty) return;
+    final q = _qCtrl.text.trim(), topic = widget.topicId;
+    if (q.isEmpty || _sendingToMaam || widget.studentEmail.isEmpty) return;
     setState(() => _sendingToMaam = true);
-    final ok = await AiDoubtApi.submitToTeacher(
-      url: widget.apiUrl,
-      studentEmail: widget.studentEmail,
-      topic: widget.topicTag,
-      question: q,
-      aiAnswer: _aiReply ?? '',
-    );
+    final ok = await AiDoubtApi.submitToTeacher(url: widget.apiUrl,
+      studentEmail: widget.studentEmail, topic: topic, question: q,
+      aiAnswer: q == _lastQuestion ? _aiReply ?? '' : '');
     if (!mounted) return;
-    setState(() {
-      _sendingToMaam = false;
-      _sentToMaam = ok;
-    });
-    if (ok) {
-      _loadMyReplies();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            widget.isHindi
-                ? 'आपका प्रश्न सिम्मी मैम को भेज दिया गया है! ✨'
-                : 'Sent to Simmee Ma\'am for this topic ✨',
-          ),
-        ),
-      );
-    }
+    setState(() { _sendingToMaam = false; _sentToMaam = ok && _qCtrl.text.trim() == q && widget.topicId == topic; });
+    if (ok) { _loadMyReplies(); }
+    else { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Doubt was not sent. Secure service unavailable.'))); }
   }
 
   Future<void> _loadMyReplies() async {
-    if (widget.apiUrl.trim().isEmpty) return;
-    setState(() => _loadingReplies = true);
-    final list = await AiDoubtApi.listDoubts(
-      url: widget.apiUrl,
-      studentEmail: widget.studentEmail,
-    );
-    if (mounted) {
-      setState(() {
-        _allMyDoubts = list;
-        _loadingReplies = false;
-      });
+    if (!mounted || _loadingReplies) return;
+    setState(() { _loadingReplies = true; _historyError = null; _allMyDoubts = []; });
+    try {
+      final list = await AiDoubtApi.listDoubts(url: widget.apiUrl, studentEmail: widget.studentEmail);
+      if (mounted) setState(() => _allMyDoubts = list);
+    } catch (_) {
+      if (mounted) setState(() => _historyError = 'Doubt history unavailable. Try again later.');
+    } finally {
+      if (mounted) setState(() => _loadingReplies = false);
     }
   }
 
@@ -348,6 +291,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                             const SizedBox(height: 8),
                             TextField(
                               controller: _qCtrl,
+                              onChanged: (_) => setState(() { _aiReply = null; _aiError = null; _sentToMaam = false; }),
                               maxLines: 3,
                               decoration: InputDecoration(
                                 hintText: hi
@@ -385,6 +329,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                                 ),
                               ),
                             ),
+                            if (_aiError != null) Text(_aiError!, style: const TextStyle(color: Colors.red)),
                             if (_aiReply != null) ...[
                               const SizedBox(height: 14),
                               Container(
@@ -513,6 +458,7 @@ class _StudentAiDoubtSheetState extends State<StudentAiDoubtSheet> {
                           Expanded(
                             child: _loadingReplies
                                 ? const Center(child: CircularProgressIndicator())
+                                : _historyError != null ? Center(child: Text(_historyError!))
                                 : visible.isEmpty
                                     ? Center(
                                         child: Padding(
@@ -615,7 +561,7 @@ class TeacherLiveDoubtsTab extends StatefulWidget {
 }
 
 class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
-  String _pin = 'simmee2026';
+  final String _pin = '';
   String _selectedUnit = 'All';
   bool _loading = false;
   List<LiveDoubtRecord> _doubts = [];
@@ -627,13 +573,11 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
   }
 
   Future<void> _init() async {
-    final p = await SharedPreferences.getInstance();
-    _pin = p.getString('simmee_teacher_pin') ?? 'simmee2026';
-    _fetchAll();
+    // Legacy PIN authentication disabled pending verified teacher backend.
   }
 
   Future<void> _fetchAll() async {
-    if (widget.apiUrl.trim().isEmpty) return;
+    if (_pin.isEmpty || widget.apiUrl.trim().isEmpty) return;
     setState(() => _loading = true);
     final list = await AiDoubtApi.listDoubts(
       url: widget.apiUrl,
@@ -700,6 +644,7 @@ class _TeacherLiveDoubtsTabState extends State<TeacherLiveDoubtsTab> {
 
   @override
   Widget build(BuildContext context) {
+    if (_pin.isEmpty) return const Center(child: Text('Secure teacher backend authorization required.'));
     if (widget.apiUrl.trim().isEmpty) {
       return const Center(
         child: Padding(

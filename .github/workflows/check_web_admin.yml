@@ -1,0 +1,30 @@
+name: Check web admin JavaScript
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ['admin.html', 'admin_syllabus.js', '.github/workflows/check_web_admin.yml']
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check inline editor JavaScript
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path('admin.html').read_text(encoding='utf-8')
+          scripts = re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>', html, re.I)
+          inline = [s for s in scripts if s.strip()]
+          assert inline, 'No inline JavaScript found'
+          Path('/tmp/simmee-admin-check.js').write_text('\n'.join(inline), encoding='utf-8')
+          PY
+          node --check /tmp/simmee-admin-check.js
+          node --check admin_syllabus.js

@@ -2,6 +2,8 @@ name: Build Home Science with Simmee APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [ main ]
   push:
     branches: [ main ]
     paths-ignore:
@@ -13,9 +15,14 @@ on:
       - 'lib/teacher_design_tabs.dart'
       - 'lib/mcq_bulk_parser.dart'
       - '.github/workflows/build_teacher_apk.yml'
+      - 'android_teacher/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-android:
@@ -33,149 +40,151 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          flutter-version: '3.50.2'
 
-      - name: Preserve Consistent Signing Key
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: simmee-signing-key-v1
-
-      - name: Create Keystore Once If Missing
+      - name: Production release readiness gate
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          RELEASE_READY: ${{ vars.STUDENT_PRODUCTION_RELEASE_READY }}
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
         run: |
+          set -euo pipefail
+          if [ "$RELEASE_READY" != "true" ]; then
+            echo "::error::Production release is disabled until backend, signing and Android runtime verification are complete."
+            exit 1
+          fi
+          if [[ ! "$GOOGLE_SERVER_CLIENT_ID" =~ ^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$ ]]; then
+            echo "::error::Configure the Google OAuth web client ID before releasing a student APK."
+            exit 1
+          fi
+
+      - name: Restore existing release signing key (main only)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.STUDENT_LEGACY_KEYSTORE_BASE64 }}
+          EXPECTED_CERT: ${{ secrets.STUDENT_APK_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$EXPECTED_CERT" ]; then
+            echo "::error::Existing signing key and original APK fingerprint are required; refusing to publish an incompatible update."
+            exit 1
+          fi
+          umask 077
           mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
-            keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Home Science with Simmee,O=Simmee,C=IN"
-          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > ~/.android/debug.keystore
+          expected=$(printf '%s' "$EXPECTED_CERT" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          actual=$(keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android | sha256sum | cut -d' ' -f1)
+          test "${#expected}" -eq 64 && test "$actual" = "$expected" || { echo "::error::Keystore does not match the existing APK certificate."; exit 1; }
 
-      - name: Collect Files & Wire Complete v6.2 Launch Pack
+      - name: Restore dedicated student development key (trusted repair branch only)
+        id: development_signing
+        if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/study-buddy-build-blocker') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/study-buddy-build-blocker')
+        env:
+          DEV_KEYSTORE: ${{ secrets.STUDENT_DEV_KEYSTORE_BASE64 }}
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
         run: |
-          mkdir -p /tmp/my_code/lib
-          find . -maxdepth 10 -type f -name "*.dart" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/lib/; done
-          find . -maxdepth 10 -type f -name "pubspec.yaml" | while read -r f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | while read -r _ path; do cp "$path" /tmp/my_code/pubspec.yaml; done
-          LOGO_FILE=$(find . -maxdepth 3 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) ! -path "./.git/*" | head -n 1)
-          [ -n "$LOGO_FILE" ] && cp "$LOGO_FILE" /tmp/my_code/raw_logo
-          rm -rf lib Lib
-          flutter create . --project-name homesci_bloom_net --org com.homescibloom --platforms=android
-          rm -rf lib
-          cp -r /tmp/my_code/lib ./
-          cp /tmp/my_code/pubspec.yaml ./
-          sed -i 's/10-Unit/13-Unit/g' lib/auth_and_batch_screens.dart
-          sed -i 's/autoPlay: false/autoPlay: true/g' lib/lecture_screen.dart
-          sed -i 's/Duration(seconds: 2)/Duration(minutes: 3)/g' lib/app_strings_and_notifications.dart
-          sed -i 's/Duration(minutes: 2)/Duration(minutes: 3)/g' lib/app_strings_and_notifications.dart
+          set -euo pipefail
+          if [ -z "$DEV_KEYSTORE" ]; then
+            echo "Development key not configured. Building an ephemeral validation APK; Google login is not ready."
+            echo "stable=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          umask 077
+          mkdir -p ~/.android
+          printf '%s' "$DEV_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+          actual=$(keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android | sha256sum | cut -d' ' -f1)
+          test "$actual" = "0c2744abc99698fbd118fa1a90156db89d862c4cffcddfbe74ad0b9b9bcfdcdb" || { echo "::error::Development signing certificate mismatch."; exit 1; }
+          if [[ ! "$GOOGLE_SERVER_CLIENT_ID" =~ ^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$ ]]; then
+            echo "::error::Configure GOOGLE_SERVER_CLIENT_ID before Google login testing."
+            exit 1
+          fi
+          echo "stable=true" >> "$GITHUB_OUTPUT"
 
-          python3 - << 'PYEOF'
-          import re
-          live_url = "https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json"
-
-          # 1. models_and_data.dart
-          md = open("lib/models_and_data.dart", encoding="utf-8").read().replace("\r\n", "\n")
-          md = md.replace("static const String remoteContentUrl = '';", f"static const String remoteContentUrl = '{live_url}';")
-          old_f = "      final res =\n          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {"
-          new_f = "      final freshUrl = '$url?v=${DateTime.now().millisecondsSinceEpoch}';\n      final res = await http.get(Uri.parse(freshUrl), headers: const {'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 12));\n      if (res.statusCode == 200) {\n        final prefs = await SharedPreferences.getInstance();\n        await prefs.setString('bloom_cached_cloud_json', res.body);"
-          if old_f in md: md = md.replace(old_f, new_f, 1)
-          old_l = "    await prefs.setString(_lastDateKey, today);"
-          new_l = """    await prefs.setString(_lastDateKey, today);
-              final cachedJson = prefs.getString('bloom_cached_cloud_json');
-              if (cachedJson != null && cachedJson.isNotEmpty) {
-                try {
-                  final decoded = await compute(_decodeJsonInBackground, cachedJson);
-                  final updated = <String, SubTopic>{};
-                  for (final item in (decoded['subTopics'] as List? ?? [])) {
-                    final st = SubTopic.fromJson(item);
-                    updated[st.id] = st;
-                  }
-                  if (updated.isNotEmpty) {
-                    _units = _units.map((u) => SyllabusUnit(unitNumber: u.unitNumber, romanNumeral: u.romanNumeral, title: u.title, titleHi: u.titleHi, shortTitle: u.shortTitle, icon: u.icon, color: u.color, subTopics: u.subTopics.map((s) => updated[s.id] ?? s).toList())).toList();
-                  }
-                } catch (_) {}
-              }"""
-          if "bloom_cached_cloud_json" not in md and old_l in md: md = md.replace(old_l, new_l, 1)
-          open("lib/models_and_data.dart", "w", encoding="utf-8").write(md)
-
-          # 2. lecture_screen.dart: AI Bot + NTA Palette + Share/Report + Smart 5-Star Rate + Responsive Layout!
-          ls = open("lib/lecture_screen.dart", encoding="utf-8").read().replace("\r\n", "\n")
-          if "StudentAiDoubtSheet(" not in ls:
-              ls = ls.replace("import 'models_and_data.dart';", "import 'ai_doubt_service.dart';\nimport 'growth_and_leaderboard.dart';\nimport 'models_and_data.dart';\nimport 'nta_exam_widgets.dart';\nimport 'polish_features.dart';\nimport 'remote_app_config.dart';\nimport 'responsive_layout.dart';", 1)
-              new_fn = """void _openAskDoubtSheet(bool hi) {
-              final topicTag = '${widget.unit.romanNumeral} • ${widget.subTopic.code} ${widget.subTopic.title}';
-              final cfg = ConfigScope.of(context);
-              final email = SessionScope.of(context).userGmail ?? 'student@gmail.com';
-              showModalBottomSheet(
-                context: context, isScrollControlled: true, backgroundColor: Colors.white,
-                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-                builder: (_) => StudentAiDoubtSheet(apiUrl: cfg.doubtApiUrl, studentEmail: email, topicTag: topicTag, accentColor: widget.unit.color, isHindi: hi),
-              );
-            }"""
-              ls = re.sub(r"void _openAskDoubtSheet\(bool hi\) \{[\s\S]*?(?=\n  @override\n  void dispose\(\))", new_fn + "\n", ls, count=1)
-              ls = re.sub(r"const Positioned\.fill\(\s*child:\s*CuteStudyBuddyOverlay\(active:\s*true\),\s*\)", "Positioned.fill(child: CuteStudyBuddyOverlay(active: ConfigScope.of(context).showBouncingEmojis))", ls)
-              ls = ls.replace("final Map<int, int> _answers = {};", "final Map<int, int> _answers = {};\n  final Set<int> _flagged = {};", 1)
-              ls = ls.replace("_answers.clear();", "_answers.clear();\n      _flagged.clear();", 1)
-              ls = ls.replace("setState(() => _submitted = true);", "GrowthApi.submitMockScore(url: ConfigScope.of(context).doubtApiUrl, email: SessionScope.of(context).userGmail ?? 'student@gmail.com', name: SessionScope.of(context).displayName, testTitle: widget.title, score: correct * 2, total: widget.questions.length * 2);\n    setState(() => _submitted = true);\n    SmartRatePrompt.maybeShowAfterGoodScore(context, accuracyPercent: widget.questions.isEmpty ? 0 : ((correct / widget.questions.length) * 100).round(), storeUrl: ConfigScope.of(context).updateUrl, isHindi: SessionScope.of(context).isHindi);", 1)
-              ls = ls.replace("label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),\n                      ),", "label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),\n                      ),\n                      const SizedBox(height: 8),\n                      Wrap(spacing: 8, alignment: WrapAlignment.center, children: [ShareMockScoreButton(testTitle: widget.title, correct: correct, total: widget.questions.length, isHindi: hi), OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Colors.amberAccent, side: const BorderSide(color: Colors.amberAccent)), onPressed: () => Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())), icon: const Icon(Icons.emoji_events_rounded, size: 16), label: Text(hi ? 'लीडरबोर्ड' : 'Leaderboard'))]),", 1)
-              ls = ls.replace("trailing: ValueListenableBuilder<int>(", "trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(visualDensity: VisualDensity.compact, icon: Icon(_flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag, size: 18, color: _flagged.contains(_idx) ? Colors.purple : Colors.grey), onPressed: () => setState(() => _flagged.contains(_idx) ? _flagged.remove(_idx) : _flagged.add(_idx))), IconButton(visualDensity: VisualDensity.compact, icon: Icon(Icons.grid_view_rounded, size: 18, color: widget.accentColor), onPressed: () => showNtaQuestionPalette(context: context, total: widget.questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) => setState(() => _idx = i))), ValueListenableBuilder<int>(", 1)
-              ls = ls.replace("fontSize: 12,\n              ),\n            ),\n          ),\n        ),", "fontSize: 12,\n              ),\n            ),\n          ),]),\n        ),", 1)
-              ls = ls.replace("child: Text(hi ? 'पुनः प्रयास' : 'Reset'),\n                              ),", "child: Text(hi ? 'पुनः प्रयास' : 'Reset'),\n                              ),\n                            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Report', icon: const Icon(Icons.flag_outlined, size: 17, color: Colors.grey), onPressed: () => showReportQuestionDialog(context: context, questionText: q.textFor(hi), isHindi: hi)),", 1)
-              ls = re.sub(
-                  r"body:\s*Stack\(\s*children:\s*\[\s*// 1\.[^\n]*\n\s*Align\(\s*alignment:\s*Alignment\.topCenter,\s*child:\s*(FeminineVideoFrame\([\s\S]*?\)),\s*\),\s*// 2\.[^\n]*\n\s*AnimatedPadding\([\s\S]*?child:\s*Material\(",
-                  r"body: ResponsiveVideoStudyLayout(\n              isFullScreenStudy: _isFullScreenStudy,\n              videoFrame: \1,\n              studyPanel: Material(",
-                  ls,
-                  count=1,
-              )
-              ls = re.sub(r"(\),\s*\),\s*)\),\s*\],\s*(\),\s*\),\s*if \(_celebrate\))", r"\1\2", ls, count=1)
-              open("lib/lecture_screen.dart", "w", encoding="utf-8").write(ls)
-
-          # 3. main.dart: Search + Offline Banner + Update Checker + Dark Mode + Responsive Shell!
-          mp = open("lib/main.dart", encoding="utf-8").read().replace("\r\n", "\n")
-          if "ThemeModeScope(" not in mp:
-              mp = mp.replace("import 'student_extra_screens.dart';", "import 'growth_and_leaderboard.dart';\nimport 'polish_features.dart';\nimport 'responsive_layout.dart';\nimport 'settings_and_theme.dart';\nimport 'student_extra_screens.dart';", 1)
-              mp = mp.replace("final configController = RemoteConfigController();", "final configController = RemoteConfigController();\n  final themeController = ThemeModeController();\n  await themeController.load();", 1)
-              mp = mp.replace("runApp(\n    ConfigScope(", "runApp(\n    ThemeModeScope(\n      controller: themeController,\n      child: ConfigScope(", 1)
-              mp = mp.replace("          ),\n        ),\n      ),\n    ),\n  );", "          ),\n        ),\n      ),\n    ),\n    ),\n  );", 1)
-              mp = mp.replace("textScaler: TextScaler.linear(cfg.fontScale)", "textScaler: TextScaler.linear((mq.textScaler.scale(1.0) * cfg.fontScale).clamp(0.85, 1.30))")
-              mp = re.sub(r"theme: ThemeData\([\s\S]*?(?=\n      home:)", "themeMode: ThemeModeScope.of(context).themeMode,\n      theme: ThemeModeController.buildLightTheme(cfg),\n      darkTheme: ThemeModeController.buildDarkTheme(cfg),", mp, count=1)
-              mp = mp.replace("const SettingsScreen()", "const EnhancedSettingsScreen()")
-              mp = mp.replace("actions: [\n            Container(", "actions: [\n            IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Navigator.push(context, FloralPageRoute(page: const GlobalSyllabusSearchScreen()))),\n            Container(", 1)
-              mp = mp.replace("body: FluidTabTransition(activeIndex: safeTab, child: pages[safeTab]),", "body: Column(children: [const OfflineModeBanner(), Expanded(child: ResponsiveCenterBox(maxWidth: 960, child: FluidTabTransition(activeIndex: safeTab, child: pages[safeTab])))]),")
-              mp = mp.replace("return ListView(\n      padding: const EdgeInsets.all(16),", "return ListView(\n      padding: AppResponsive.listPadding(context),", 1)
-              mp = mp.replace("GridView.count(\n          crossAxisCount: 2,\n          shrinkWrap: true,\n          physics: const NeverScrollableScrollPhysics(),\n          crossAxisSpacing: 12,\n          mainAxisSpacing: 12,\n          childAspectRatio: 1.55,", "GridView(\n          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: AppResponsive.studioColumns(MediaQuery.sizeOf(context).width), crossAxisSpacing: 12, mainAxisSpacing: 12, mainAxisExtent: 114),\n          shrinkWrap: true,\n          physics: const NeverScrollableScrollPhysics(),", 1)
-              mp = mp.replace("WidgetsBinding.instance.addObserver(this);", "WidgetsBinding.instance.addObserver(this);\n    WidgetsBinding.instance.addPostFrameCallback((_) async {\n      final cfg = ConfigScope.of(context); final ses = SessionScope.of(context);\n      if (ses.isLoggedIn && cfg.doubtApiUrl.isNotEmpty) {\n        final packs = await GrowthApi.registerAndSyncUnlocks(url: cfg.doubtApiUrl, email: ses.userGmail!, name: ses.displayName, batch: ses.selectedBatchTitle ?? '');\n        if (packs.isNotEmpty && mounted) BillingScope.of(context).init();\n      }\n      Future.delayed(const Duration(seconds: 3), () {\n        if (mounted) AppUpdateHelper.checkAndShow(context, remoteLatestVersion: ConfigScope.of(context).latestAppVersion, updateUrl: ConfigScope.of(context).updateUrl, isHindi: SessionScope.of(context).isHindi);\n      });\n    });", 1)
-              mp = mp.replace("ListTile(\n            leading: Icon(Icons.settings_rounded", "ListTile(\n            leading: const Icon(Icons.emoji_events_rounded, color: Colors.amber),\n            title: Text(hi ? '🏆 मॉक टेस्ट लीडरबोर्ड' : '🏆 Top Scholars Leaderboard'),\n            onTap: () { Navigator.pop(context); Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())); },\n          ),\n          ListTile(\n            leading: Icon(Icons.settings_rounded", 1)
-              open("lib/main.dart", "w", encoding="utf-8").write(mp)
-          PYEOF
-
-      - name: Apply Logo, UPI Queries, Resizable Tablet Support & Desugaring
+      - name: Select version-controlled Android host
         run: |
-          if [ -f "/tmp/my_code/raw_logo" ]; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
-            mkdir -p assets
-            convert /tmp/my_code/raw_logo -resize 512x512 assets/app_logo.png
-            rm -rf android/app/src/main/res/mipmap-anydpi-v26
-            convert /tmp/my_code/raw_logo -resize 48x48! android/app/src/main/res/mipmap-mdpi/ic_launcher.png
-            convert /tmp/my_code/raw_logo -resize 72x72! android/app/src/main/res/mipmap-hdpi/ic_launcher.png
-            convert /tmp/my_code/raw_logo -resize 96x96! android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
-            convert /tmp/my_code/raw_logo -resize 144x144! android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
-            convert /tmp/my_code/raw_logo -resize 192x192! android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-            grep -q "assets/app_logo.png" pubspec.yaml || printf '\n  assets:\n    - assets/app_logo.png\n' >> pubspec.yaml
+          set -euo pipefail
+          test -f pubspec.lock
+          test -f .metadata
+          test -f assets/app_logo.png
+          test -x android/gradlew
+          test -f android/gradle/wrapper/gradle-wrapper.jar
+          grep -F 'applicationId = "com.homescibloom.homesci_bloom_net"' android/app/build.gradle.kts
+          if find lib -mindepth 2 -type f -name '*.dart' -print -quit | grep -q .; then
+            echo "Unexpected nested Dart sources" >&2
+            exit 1
           fi
 
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's|android:label="[^"]*"|android:label="Home Science with Simmee"|' "$MANIFEST"
-          grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="upi" />\n        </intent>\n    </queries>\n    <application|' "$MANIFEST"
-          grep -q "resizeableActivity" "$MANIFEST" || sed -i 's|<application|<application android:resizeableActivity="true" android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true"|' "$MANIFEST"
+      - name: Set up Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
-          if [ -f "android/app/build.gradle.kts" ]; then
-            printf '\nandroid {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> android/app/build.gradle.kts
-          elif [ -f "android/app/build.gradle" ]; then
-            printf '\nandroid {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> android/app/build.gradle
-          fi
+      - name: Resolve exact locked dependencies
+        run: |
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock pubspec.yaml
 
       - name: Build Release APK
+        env:
+          SIMMEE_DEVELOPMENT_BUILD: ${{ github.ref != 'refs/heads/main' || github.event_name == 'pull_request' }}
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
         run: |
-          flutter pub get
-          flutter build apk --release --build-number=${{ github.run_number }}
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+          flutter test --no-pub
+          flutter build apk --release --no-pub --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" --build-name=6.2.${{ github.run_number }} --build-number=${{ github.run_number }}
+          git diff --exit-code -- pubspec.lock pubspec.yaml
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk
 
+      - name: Report validation APK public certificate fingerprints
+        if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          certs=$("$signer" verify --print-certs Home-Science-with-Simmee.apk)
+          printf '%s\n' "$certs" | grep -E 'certificate SHA-(1|256) digest:'
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)
+          "$aapt" dump badging Home-Science-with-Simmee.apk | grep -F "package: name='com.homescibloom.homesci_bloom_net.dev'"
+          if [ "${{ steps.development_signing.outputs.stable }}" = "true" ]; then
+            actual=$(printf '%s\n' "$certs" | sed -n 's/^.*certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]' | sort -u)
+            test "$actual" = "0c2744abc99698fbd118fa1a90156db89d862c4cffcddfbe74ad0b9b9bcfdcdb" || { echo "::error::APK did not use the pinned development certificate."; exit 1; }
+          fi
+
+      - name: Upload validation APK
+        if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: student-validation-apk
+          path: Home-Science-with-Simmee.apk
+
+      - name: Verify release APK signing certificate
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          EXPECTED_CERT: ${{ secrets.STUDENT_APK_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          expected=$(printf '%s' "$EXPECTED_CERT" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          actual=$("$signer" verify --print-certs Home-Science-with-Simmee.apk | sed -n 's/^.*certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]' | sort -u)
+          test "${#expected}" -eq 64 && test "$actual" = "$expected" || { echo "::error::Release APK signing certificate mismatch."; exit 1; }
+
+      - name: Upload certificate-verified release candidate
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: student-release-candidate
+          path: Home-Science-with-Simmee.apk
+          retention-days: 3
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build-android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: student-release-candidate
       - name: Publish Direct Downloadable APK
         uses: softprops/action-gh-release@v2
         with:
