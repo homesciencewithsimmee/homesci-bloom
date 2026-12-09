@@ -573,6 +573,7 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
   final List<_HeartBurst> _bursts = [];
   late final Ticker _ticker;
   Timer? _spawnTimer;
+  Timer? _initialSpawnTimer;
   Duration _lastElapsed = Duration.zero;
   double _areaW = 360;
   double _areaH = 520;
@@ -597,7 +598,7 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
 
   void _activate() {
     _deactivate();
-    Future.delayed(const Duration(seconds: 2), () {
+    _initialSpawnTimer = Timer(const Duration(seconds: 2), () {
       if (!mounted || !widget.active) return;
       _spawnBuddy();
       _spawnBuddy();
@@ -612,6 +613,7 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
   }
 
   void _deactivate() {
+    _initialSpawnTimer?.cancel();
     _spawnTimer?.cancel();
     if (_ticker.isActive) _ticker.stop();
     _buddies.clear();
@@ -679,4 +681,65 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
     setState(() {});
   }
 
-  void _popIntoPinkHearts(_Bounc
+  void _popIntoPinkHearts(_BouncingBuddy buddy) {
+    if (!mounted || !widget.active) return;
+    setState(() {
+      if (_buddies.remove(buddy)) {
+        _bursts.add(_HeartBurst(cx: buddy.x + 20, cy: buddy.y + 20));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _deactivate();
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.active) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _areaW = constraints.maxWidth.isFinite
+            ? constraints.maxWidth : MediaQuery.sizeOf(context).width;
+        _areaH = constraints.maxHeight.isFinite
+            ? constraints.maxHeight : MediaQuery.sizeOf(context).height;
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.hardEdge,
+          children: [
+            for (final buddy in _buddies)
+              Positioned(
+                key: ValueKey(buddy.id),
+                left: buddy.x.clamp(0.0, math.max(0.0, _areaW - 40)).toDouble(),
+                top: buddy.y.clamp(0.0, math.max(0.0, _areaH - 40)).toDouble(),
+                width: 40,
+                height: 40,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _popIntoPinkHearts(buddy),
+                  child: Center(
+                    child: Text(buddy.emoji, style: const TextStyle(fontSize: 28)),
+                  ),
+                ),
+              ),
+            for (final burst in _bursts)
+              for (var i = 0; i < 8; i++)
+                Positioned(
+                  left: burst.cx + math.cos(i * math.pi / 4) * burst.age * 60 - 10,
+                  top: burst.cy + math.sin(i * math.pi / 4) * burst.age * 60 - 10,
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: (1.0 - burst.age / 0.85).clamp(0.0, 1.0).toDouble(),
+                      child: const Icon(Icons.favorite, color: Colors.pink, size: 20),
+                    ),
+                  ),
+                ),
+          ],
+        );
+      },
+    );
+  }
+}
