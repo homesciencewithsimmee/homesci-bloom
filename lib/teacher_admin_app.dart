@@ -417,7 +417,11 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     if (_sub.id != id) throw const FormatException('Topic changed. Select files again.');
     final videos = List<Map<String,dynamic>>.from(_curSub()['videos'] as List);
     if (videos.any((v) => v['youtubeVideoId'] == video['youtubeVideoId'])) {
-      throw const FormatException('This video is already in the topic. Remove the old draft entry first to replace it.');
+      final previous=videos.firstWhere((v)=>v['youtubeVideoId']==video['youtubeVideoId']);
+      final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Replace lecture notes?'),content:const Text('This replaces both notes files and the title. Existing lecture question banks are kept.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Replace'))]));
+      if(!mounted||confirm!=true)throw const FormatException('Replacement cancelled.');
+      await _saveStudioTopic(id,'videos',videos.map((v)=>v==previous?{...v,...video}:v).toList());
+      return;
     }
     await _saveStudioTopic(id, 'videos', [...videos, video]);
   }
@@ -439,6 +443,29 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     if(questions.length>2000)throw const FormatException('Maximum 2000 paired questions per lecture bank.');
     videos[index]={...videos[index],field:questions};
     await _saveStudioTopic(topicId,'videos',videos);
+  }
+  Future<void> _removeDraftField(String topicId,String field,{String? videoId}) async {
+    if(_busy||_sub.id!=topicId)return;
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Remove draft content?'),
+      content:Text(field=='videos'?'Remove this lecture and its notes and question banks from the local draft? This does not change live student content.':'Remove the selected content from the local draft? This does not change live student content.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Remove draft'))]));
+    if(!mounted||confirm!=true||_sub.id!=topicId)return;
+    try{
+      if(videoId==null){
+        await _saveStudioTopic(topicId,field,field.startsWith('notes')?'':<Map<String,dynamic>>[]);
+      }else{
+        final videos=List<Map<String,dynamic>>.from((_curSub()['videos'] as List).map((v)=>Map<String,dynamic>.from(v as Map)));
+        if(field=='videos'){
+          await _saveStudioTopic(topicId,'videos',videos.where((v)=>v['youtubeVideoId']!=videoId).toList());
+        }else{
+          final updated=videos.map((v)=>v['youtubeVideoId']==videoId?{...v,field:field.startsWith('notes')?'':<Map<String,dynamic>>[]}:v).toList();
+          if(field=='notesHtml')for(final v in updated){if(v['youtubeVideoId']==videoId)v['notesHtmlHi']='';}
+          await _saveStudioTopic(topicId,'videos',updated);
+        }
+      }
+      if(mounted){_syncNote();setState((){});_msg('Draft content removed.');}
+    }catch(_){_msg('Could not save removal. Draft retained.');}
   }
   Widget _studioTab() {
     final id = _sub.id, d = _curSub();
@@ -467,11 +494,18 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
           items:[for(final entry in videos.entries)DropdownMenuItem(value:entry.key,child:Text(entry.value['title']?.toString()??entry.key,overflow:TextOverflow.ellipsis))],
           onChanged:_busy?null:(v){if(v!=null)setState(()=>_studioVideoSelection[id]=v);}),
         if(video!=null && selected!=null)...[
+          Wrap(spacing:8,runSpacing:4,children:[
+            OutlinedButton.icon(onPressed:_busy?null:()=>_removeDraftField(id,'videos',videoId:selected),icon:const Icon(Icons.delete_outline),label:const Text('Remove lecture draft')),
+            OutlinedButton(onPressed:_busy?null:()=>_removeDraftField(id,'notesHtml',videoId:selected),child:const Text('Clear both notes')),
+            OutlinedButton(onPressed:_busy?null:()=>_removeDraftField(id,'pyqQuestions',videoId:selected),child:const Text('Clear lecture PYQs')),
+            OutlinedButton(onPressed:_busy?null:()=>_removeDraftField(id,'mockQuestions',videoId:selected),child:const Text('Clear lecture mocks')),
+          ]),
           TeacherQuestionPairCard(key:ValueKey('video-pyq-$id-$selected'),title:'Lecture PYQs',targetId:'${id}_video_$selected',isPyq:true,maxQuestions:2000,existingCount:(video['pyqQuestions'] as List? ?? []).length,onSave:(qs)=>_saveStudioVideoBank(id,selected,'pyqQuestions',qs)),
           TeacherQuestionPairCard(key:ValueKey('video-mock-$id-$selected'),title:'Lecture practice mock',targetId:'${id}_video_$selected',isPyq:false,maxQuestions:2000,existingCount:(video['mockQuestions'] as List? ?? []).length,onSave:(qs)=>_saveStudioVideoBank(id,selected,'mockQuestions',qs)),
         ],
         const Divider(),
         const Text('Shared topic banks (used when no lecture-specific bank exists)'),
+        Wrap(spacing:8,children:[OutlinedButton(onPressed:_busy?null:()=>_removeDraftField(id,'pyqQuestions'),child:const Text('Clear topic PYQs')),OutlinedButton(onPressed:_busy?null:()=>_removeDraftField(id,'mockQuestions'),child:const Text('Clear topic mocks'))]),
         TeacherQuestionPairCard(key:ValueKey('pyq-$id'),title:'2 • Topic PYQ question bank',targetId:id,isPyq:true,existingCount:(d['pyqQuestions'] as List).length,onSave:(qs)=>_saveStudioTopic(id,'pyqQuestions',qs)),
         TeacherQuestionPairCard(key:ValueKey('mock-$id'),title:'3 • Topic practice mock question bank',targetId:id,isPyq:false,existingCount:(d['mockQuestions'] as List).length,onSave:(qs)=>_saveStudioTopic(id,'mockQuestions',qs)),
         const Text('For premium questions, use Premium → Bilingual test bank.'),

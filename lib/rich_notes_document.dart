@@ -1,0 +1,59 @@
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html;
+import 'question_media.dart';
+
+const richNotesMarker='<!--simmee-rich-notes-v1-->';
+const _tags={'main','section','article','header','footer','aside','nav','figure','figcaption','details','summary','div','span','p','br','h1','h2','h3','h4','h5','h6','b','strong','i','em','u','s','sub','sup','mark','small','ul','ol','li','table','thead','tbody','tfoot','tr','td','th','caption','colgroup','col','blockquote','hr','pre','code','dl','dt','dd','img','label'};
+const _drop={'script','iframe','object','embed','form','input','button','select','textarea','noscript','template','svg','math','video','audio','canvas','link','meta','base','head','style'};
+String _esc(String s)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+
+String buildRichNotes(String source){
+  final doc=html.parse(source);
+  final css=doc.querySelectorAll('style').map((e)=>e.text.replaceAll('<',r'\3c ')).join('\n');
+  String render(dom.Node n){
+    if(n is dom.Text)return _esc(n.data);
+    if(n is! dom.Element)return '';
+    final tag=n.localName??'';
+    if(_drop.contains(tag)||n.attributes.containsKey('hidden'))return '';
+    final children=n.nodes.map(render).join();
+    if(!_tags.contains(tag))return children;
+    var attrs='';
+    for(final key in ['class','id','style','title','lang','dir','alt']){
+      final value=n.attributes[key];
+      if(value!=null)attrs+=' $key="${_esc(value)}"';
+    }
+    if(tag=='img'){
+      final src=n.attributes['src']??'';
+      try{questionImageToken(src);}catch(_){return '';}
+      return '<img$attrs src="${_esc(src)}">';
+    }
+    if(tag=='td'||tag=='th'){
+      for(final key in ['rowspan','colspan']){
+        final nSpan=int.tryParse(n.attributes[key]??'');
+        if(nSpan!=null&&nSpan>=1&&nSpan<=50)attrs+=' $key="$nSpan"';
+      }
+    }
+    if(tag=='details'&&n.attributes.containsKey('open'))attrs+=' open';
+    if(['br','hr','col'].contains(tag))return '<$tag$attrs>';
+    return '<$tag$attrs>$children</$tag>';
+  }
+  final body=doc.body?.nodes.map(render).join()??'';
+  if(body.trim().isEmpty)throw const FormatException('No readable notes found.');
+  final bodyAttributes=['class','id','style','lang','dir'].where((k)=>doc.body?.attributes[k]!=null)
+      .map((k)=>' $k="${_esc(doc.body!.attributes[k]!)}"').join();
+  return '$richNotesMarker<html><head><style>$css</style></head><body$bodyAttributes>$body</body></html>';
+}
+
+String isolatedNotesPage(String source,double fontSize){
+  final safe=buildRichNotes(source);
+  final doc=html.parse(safe);
+  final css=doc.querySelectorAll('style').map((e)=>e.text.replaceAll('<',r'\3c ')).join('\n');
+  final body=doc.body?.outerHtml??'<body></body>';
+  final size=fontSize.clamp(12.0,24.0);
+  return '''<!doctype html><html><head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html{font-size:${size}px}body{font-family:system-ui,sans-serif;line-height:1.55;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}*{box-sizing:border-box}</style>
+<style>$css</style><style>@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style>
+</head>$body</html>''';
+}

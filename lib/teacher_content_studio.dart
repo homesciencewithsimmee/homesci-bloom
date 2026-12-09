@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'bilingual_upload_parser.dart';
 import 'question_media_widget.dart';
+import 'rich_notes_document.dart';
+import 'rich_notes_view.dart';
 
 class _PickedHtml{
   final String name,text;
@@ -45,9 +47,9 @@ class _TeacherVideoPairCardState extends State<TeacherVideoPairCard> with Automa
     if(_busy)return;
     setState(()=>_busy=true);
     try{
-      final picked=await _pickHtml();
+      final picked=await _pickHtml(maxBytes:4*1024*1024);
       if(picked==null||!mounted)return;
-      final notes=sanitizeUploadedNotes(picked.text);
+      final notes=buildRichNotes(picked.text);
       setState((){if(hi){_hi=_PickedHtml(picked.name,notes);}else{_en=_PickedHtml(picked.name,notes);} _message='';});
     }catch(e){if(mounted)setState(()=>_message=_error(e));}
     finally{if(mounted)setState(()=>_busy=false);}
@@ -61,8 +63,8 @@ class _TeacherVideoPairCardState extends State<TeacherVideoPairCard> with Automa
       title:Text('Review $title'),
       content:SizedBox(width:540,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('YouTube ID: $id'),
-        const Text('English notes',style:TextStyle(fontWeight:FontWeight.bold)),HtmlWidget(en.text),
-        const Divider(),const Text('Hindi notes',style:TextStyle(fontWeight:FontWeight.bold)),HtmlWidget(hi.text),
+        OutlinedButton.icon(onPressed:()=>openRichNotes(ctx,'English notes',en.text),icon:const Icon(Icons.preview),label:const Text('Preview English notes')),
+        OutlinedButton.icon(onPressed:()=>openRichNotes(ctx,'Hindi notes',hi.text),icon:const Icon(Icons.preview),label:const Text('Preview Hindi notes')),
       ]))),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save lecture draft'))]));
@@ -76,7 +78,7 @@ class _TeacherVideoPairCardState extends State<TeacherVideoPairCard> with Automa
   }
   @override Widget build(BuildContext context){super.build(context);return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     const Text('1 • YouTube lecture + bilingual notes',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
-    const Text('One link, two notes files. Notes follow the selected lecture. Text, headings, lists and tables are retained; external images, embeds and active content are removed.'),
+    const Text('One link, two notes files. Notes follow the selected lecture. Browser-style CSS, colors, animations and embedded PNG/JPEG images are retained. Scripts, external resources and embeds are blocked. Up to 4 MB per notes file.'),
     const SizedBox(height:8),
     TextField(controller:_url,enabled:!_busy,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'YouTube video link',border:OutlineInputBorder())),
     const SizedBox(height:8),

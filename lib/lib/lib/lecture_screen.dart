@@ -11,6 +11,8 @@ import 'app_strings_and_notifications.dart';
 import 'auth_and_batch_screens.dart';
 import 'models_and_data.dart';
 import 'question_media_widget.dart';
+import 'rich_notes_document.dart';
+import 'rich_notes_view.dart';
 
 class LecturePlayerScreen extends StatefulWidget {
   final SyllabusUnit unit;
@@ -725,7 +727,9 @@ class _NotesTabState extends State<NotesTab>
           child: Container(
             color: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: HtmlWidget(
+            child: (hi ? widget.notesHi : widget.notesEn).startsWith(richNotesMarker)
+              ? RichNotesView(html:hi ? widget.notesHi : widget.notesEn,fontSize:_fontSize)
+              : HtmlWidget(
               hi ? widget.notesHi : widget.notesEn,
               renderMode: RenderMode.listView,
               textStyle: TextStyle(
