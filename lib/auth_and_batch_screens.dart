@@ -106,6 +106,12 @@ class UserSessionController extends ChangeNotifier {
 
   Future<void> Function(String? email)? onAccountChanged;
   bool initializing = true;
+  bool _startupStarted = false;
+  Future<void> startOnce() async {
+    if (_startupStarted) return;
+    _startupStarted = true;
+    await load();
+  }
   bool restoreFailed = false;
   String? _userGmail;
   String? _userName;

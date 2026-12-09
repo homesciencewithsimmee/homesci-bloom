@@ -113,6 +113,12 @@ class _TeacherLoginGateState extends State<_TeacherLoginGate> {
           FilledButton(onPressed: _busy ? null : () => _login(restore: true),
             child: Text(_busy ? 'Checking access…' : 'Restore teacher session')),
           TextButton(onPressed: _busy ? null : () => _login(), child: const Text('Sign in or choose Google account')),
+          TextButton(onPressed: _busy ? null : () async {
+            setState(() { _busy = true; _error = null; });
+            try { await PilotBackend.signOut(); }
+            catch (_) { if (mounted) setState(() => _error = 'Local sign-out could not be completed. Retry.'); }
+            finally { if (mounted) setState(() => _busy = false); }
+          }, child: const Text('Clear saved session')),
         ],
       ))),
     );

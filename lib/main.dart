@@ -120,7 +120,7 @@ class _RootFlowGateState extends State<RootFlowGate> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final session = SessionScope.of(context);
-      if (session.initializing && !session.isLoggedIn) session.load();
+      session.startOnce();
     });
   }
 

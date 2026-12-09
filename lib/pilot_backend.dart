@@ -97,8 +97,13 @@ class PilotBackend {
   }
   static Future<void> signOut() async {
     ++_generation;
-    final token=_token;
+    var token=_token;
     _token=null;_account=null;
+    // A failed startup check may have left the credential only in secure storage.
+    // Recover it solely to revoke it, never to sign back in.
+    if(token==null) {
+      try { token=await _storage.read(key:_sessionKey); } catch (_) {}
+    }
     // Local logout takes precedence, including when there is no network.
     await _clearLocal();
     if(token!=null) {
