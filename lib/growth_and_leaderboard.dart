@@ -1,4 +1,5 @@
 import 'pilot_backend.dart';
+import 'ranked_exam_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_and_batch_screens.dart';
@@ -109,71 +110,10 @@ class GrowthApi {
 // STUDENT APP: LIVE MOCK TEST LEADERBOARD SCREEN
 // ==========================================
 
-class LeaderboardScreen extends StatefulWidget {
+class LeaderboardScreen extends StatelessWidget {
   const LeaderboardScreen({super.key});
-
   @override
-  State<LeaderboardScreen> createState() => _LeaderboardScreenState();
-}
-
-class _LeaderboardScreenState extends State<LeaderboardScreen> {
-  bool _loading = true;
-  String _status = 'unavailable';
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _load(); });
-  }
-
-  Future<void> _load() async {
-    if (!mounted) return;
-    final owner = PilotBackend.email;
-    final url = ConfigScope.of(context).doubtApiUrl;
-    setState(() => _loading = true);
-    final status = await GrowthApi.fetchLeaderboardStatus(url);
-    if (!mounted) return;
-    setState(() {
-      _status = owner == PilotBackend.email ? status : 'unavailable';
-      _loading = false;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cfg = ConfigScope.of(context);
-    final hi = SessionScope.of(context).isHindi;
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: cfg.primaryColor,
-        foregroundColor: Colors.white,
-        title: Text(hi ? 'मॉक टेस्ट लीडरबोर्ड' : 'Mock Leaderboard'),
-        actions: [IconButton(icon: const Icon(Icons.refresh_rounded), onPressed: _loading ? null : _load)],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: _loading ? const CircularProgressIndicator() : Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.verified_user_outlined, size: 48),
-              const SizedBox(height: 12),
-              Text(_status == 'awaiting_server_scoring' || _status == 'not_verified'
-                ? (hi ? 'सत्यापित रैंकिंग अभी उपलब्ध नहीं है।' : 'Verified rankings are not available yet.')
-                : (hi ? 'लीडरबोर्ड कनेक्शन उपलब्ध नहीं है।' : 'Leaderboard connection unavailable.'),
-                textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              const SizedBox(height: 8),
-              Text(hi
-                ? 'अभ्यास के अंक स्थानीय परिणाम हैं। सर्वर सत्यापन के बिना रैंक या प्रतिशतक नहीं दिखाए जाएंगे।'
-                : 'Practice scores are local results. Rank and percentile will only be shown after server-verified scoring for the same exam.',
-                textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              OutlinedButton(onPressed: _load, child: Text(hi ? 'रीफ्रेश' : 'Refresh')),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const RankedExamScreen();
 }
 
 // ==========================================
