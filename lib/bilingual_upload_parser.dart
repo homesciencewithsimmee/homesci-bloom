@@ -283,8 +283,9 @@ Map<int,_Question> _parseStructured(dom.Document document,String lang){
   return result;
 }
 
-List<Map<String,dynamic>> parseBilingualHtml(String english,String hindi,{required String targetId,required bool isPyq,bool requireExplanations=false}){
+List<Map<String,dynamic>> parseBilingualHtml(String english,String hindi,{required String targetId,required bool isPyq,bool requireExplanations=false,int? maxQuestions}){
   final en=_parse(english,'English'),hi=_parse(hindi,'Hindi');
+  if(maxQuestions!=null&&(en.length>maxQuestions||hi.length>maxQuestions))throw FormatException('This bank supports up to $maxQuestions paired questions. No questions were imported.');
   if(en.length!=hi.length||en.keys.any((n)=>!hi.containsKey(n)))throw const FormatException('English and Hindi question numbers must match exactly.');
   final ordered=en.keys.toList()..sort();
   return ordered.map((n){

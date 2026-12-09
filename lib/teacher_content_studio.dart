@@ -15,7 +15,8 @@ Future<_PickedHtml?> _pickHtml({int maxBytes=1024*1024}) async{
   final file=await FilePicker.pickFile(type:FileType.custom,allowedExtensions:['html','htm']);
   if(file==null)return null;
   final message='File is larger than ${maxBytes~/ (1024*1024)} MB. No content was imported.';
-  if(await file.length()>maxBytes)throw FormatException(message);
+  final reportedLength=await file.length();
+  if(reportedLength!=null&&reportedLength>maxBytes)throw FormatException(message);
   final bytes=await file.readAsBytes();
   if(bytes.length>maxBytes)throw FormatException(message);
   return _PickedHtml(file.name,utf8.decode(bytes));
@@ -89,14 +90,15 @@ class _TeacherVideoPairCardState extends State<TeacherVideoPairCard> with Automa
 // do not block the teacher interface during HTML parsing and validation.
 List<Map<String,dynamic>> _parseQuestionPair(Map<String,dynamic> input)=>parseBilingualHtml(
   input['en'] as String,input['hi'] as String,targetId:input['target'] as String,
-  isPyq:input['isPyq'] as bool,requireExplanations:true);
+  isPyq:input['isPyq'] as bool,requireExplanations:true,maxQuestions:input['maxQuestions'] as int?);
 
 class TeacherQuestionPairCard extends StatefulWidget{
   final String title,targetId;
   final bool isPyq;
   final int existingCount;
+  final int? maxQuestions;
   final Future<void> Function(List<Map<String,dynamic>>) onSave;
-  const TeacherQuestionPairCard({super.key,required this.title,required this.targetId,required this.isPyq,required this.existingCount,required this.onSave});
+  const TeacherQuestionPairCard({super.key,required this.title,required this.targetId,required this.isPyq,required this.existingCount,required this.onSave,this.maxQuestions});
   @override State<TeacherQuestionPairCard> createState()=>_TeacherQuestionPairCardState();
 }
 class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with AutomaticKeepAliveClientMixin{
@@ -119,7 +121,7 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
     final target=widget.targetId,isPyq=widget.isPyq;
     setState((){_busy=true;_message='Reading and validating both question files…';});
     try{
-      final questions=await compute(_parseQuestionPair,{'en':_en!.text,'hi':_hi!.text,'target':target,'isPyq':isPyq});
+      final questions=await compute(_parseQuestionPair,{'en':_en!.text,'hi':_hi!.text,'target':target,'isPyq':isPyq,'maxQuestions':widget.maxQuestions});
       if(!mounted)return;
       if(widget.targetId!=target||widget.isPyq!=isPyq)throw const FormatException('Destination changed. Select the question files again.');
       setState(()=>_message='');
@@ -138,7 +140,7 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
   @override Widget build(BuildContext context){super.build(context);return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(widget.title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     Text('${widget.existingCount} questions in this draft bank. Use matching question numbers, types and answer keys in both HTML files. Mix standard MCQs, matching tables, assertion–reason, statements, sequences, chronology, case-based and numerical questions in each file. Include four options, one correct answer and an explanation after each question in both languages. Use the advanced template for mixed formats.'),
-    const Text('Long passages, options and explanations are kept in full. No fixed question-count limit. Up to 16 MB per language file, subject to available device memory and storage.'),
+    Text('Long passages, options and explanations are kept in full. ${widget.maxQuestions==null?"No fixed question-count limit.":"Up to ${widget.maxQuestions} paired questions in this bank."} Up to 16 MB per language file, subject to available device memory and storage.'),
     if(widget.isPyq)const Text('Only upload verified past-paper material and exam labels.'),
     _fileButton('English MCQ HTML',_en,()=>_pick(false),_busy),
     _fileButton('Hindi MCQ HTML',_hi,()=>_pick(true),_busy),

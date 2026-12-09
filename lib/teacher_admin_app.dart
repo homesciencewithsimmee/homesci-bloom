@@ -142,6 +142,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   String _packId = 'homesci_special_pyq_pdf';
   List<Map<String, dynamic>> _previewParsed = [];
   String? _previewTopic, _previewTarget;
+  final Map<String,String> _studioVideoSelection = {};
 
   final _vT = TextEditingController(), _vU = TextEditingController();
   final _vD = TextEditingController(text: '18:00');
@@ -428,8 +429,27 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     catch (_) { p['exclusiveMocks'] = previous; rethrow; }
     finally { if (mounted) setState(() => _busy = false); }
   }
+  Future<void> _saveStudioVideoBank(String topicId,String videoId,String field,List<Map<String,dynamic>> questions) async {
+    if (_busy || !mounted || _sub.id != topicId || _studioVideoSelection[topicId] != videoId) {
+      throw const FormatException('Lecture selection changed. Select the files again.');
+    }
+    final videos=List<Map<String,dynamic>>.from((_curSub()['videos'] as List).map((v)=>Map<String,dynamic>.from(v as Map)));
+    final index=videos.indexWhere((v)=>v['youtubeVideoId']==videoId);
+    if(index<0)throw const FormatException('Lecture no longer exists.');
+    if(questions.length>2000)throw const FormatException('Maximum 2000 paired questions per lecture bank.');
+    videos[index]={...videos[index],field:questions};
+    await _saveStudioTopic(topicId,'videos',videos);
+  }
   Widget _studioTab() {
     final id = _sub.id, d = _curSub();
+    final videos=<String,Map<String,dynamic>>{};
+    for(final raw in d['videos'] as List){
+      final v=Map<String,dynamic>.from(raw as Map);
+      final videoId=v['youtubeVideoId'];
+      if(videoId is String && videoId.isNotEmpty)videos.putIfAbsent(videoId,()=>v);
+    }
+    final selected=_studioVideoSelection[id];
+    final video=videos[selected];
     return Column(children: [
       _topicPickerBar(),
       Expanded(child: ListView(key: ValueKey('studio-$id'),padding: const EdgeInsets.all(12),children: [
@@ -437,8 +457,23 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
         const Text('Select a topic, upload matching files, review and save. Drafts are saved on this teacher account. Live publishing remains disabled in staging.'),
         Text('${(d['videos'] as List).length} lectures • ${(d['pyqQuestions'] as List).length} PYQs • ${(d['mockQuestions'] as List).length} mocks'),
         TeacherVideoPairCard(key:ValueKey('video-$id'),topicTitle:_sub.title,onSave:(video)=>_saveStudioVideo(id,video)),
-        TeacherQuestionPairCard(key:ValueKey('pyq-$id'),title:'2 • PYQ question bank',targetId:id,isPyq:true,existingCount:(d['pyqQuestions'] as List).length,onSave:(qs)=>_saveStudioTopic(id,'pyqQuestions',qs)),
-        TeacherQuestionPairCard(key:ValueKey('mock-$id'),title:'3 • Practice mock question bank',targetId:id,isPyq:false,existingCount:(d['mockQuestions'] as List).length,onSave:(qs)=>_saveStudioTopic(id,'mockQuestions',qs)),
+        const SizedBox(height:12),
+        const Text('Lecture-specific question banks',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+        const Text('Select a saved lecture. Each lecture supports 2000 bilingual PYQs and 2000 bilingual practice mock questions.'),
+        DropdownButton<String>(
+          isExpanded:true,
+          hint:const Text('Select lecture'),
+          value:video==null?null:selected,
+          items:[for(final entry in videos.entries)DropdownMenuItem(value:entry.key,child:Text(entry.value['title']?.toString()??entry.key,overflow:TextOverflow.ellipsis))],
+          onChanged:_busy?null:(v){if(v!=null)setState(()=>_studioVideoSelection[id]=v);}),
+        if(video!=null && selected!=null)...[
+          TeacherQuestionPairCard(key:ValueKey('video-pyq-$id-$selected'),title:'Lecture PYQs',targetId:'${id}_video_$selected',isPyq:true,maxQuestions:2000,existingCount:(video['pyqQuestions'] as List? ?? []).length,onSave:(qs)=>_saveStudioVideoBank(id,selected,'pyqQuestions',qs)),
+          TeacherQuestionPairCard(key:ValueKey('video-mock-$id-$selected'),title:'Lecture practice mock',targetId:'${id}_video_$selected',isPyq:false,maxQuestions:2000,existingCount:(video['mockQuestions'] as List? ?? []).length,onSave:(qs)=>_saveStudioVideoBank(id,selected,'mockQuestions',qs)),
+        ],
+        const Divider(),
+        const Text('Shared topic banks (used when no lecture-specific bank exists)'),
+        TeacherQuestionPairCard(key:ValueKey('pyq-$id'),title:'2 • Topic PYQ question bank',targetId:id,isPyq:true,existingCount:(d['pyqQuestions'] as List).length,onSave:(qs)=>_saveStudioTopic(id,'pyqQuestions',qs)),
+        TeacherQuestionPairCard(key:ValueKey('mock-$id'),title:'3 • Topic practice mock question bank',targetId:id,isPyq:false,existingCount:(d['mockQuestions'] as List).length,onSave:(qs)=>_saveStudioTopic(id,'mockQuestions',qs)),
         const Text('For premium questions, use Premium → Bilingual test bank.'),
       ])),
     ]);

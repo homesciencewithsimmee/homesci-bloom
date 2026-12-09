@@ -17,12 +17,14 @@ class VideoItem {
   final String youtubeVideoId;
   final String duration;
   final String? notesHtml, notesHtmlHi;
+  final List<QuizQuestion>? pyqQuestions, mockQuestions;
 
   const VideoItem({
     required this.title,
     required this.youtubeVideoId,
     required this.duration,
     this.notesHtml, this.notesHtmlHi,
+    this.pyqQuestions, this.mockQuestions,
   });
 
   factory VideoItem.fromJson(Map<String, dynamic> j) => VideoItem(
@@ -31,6 +33,8 @@ class VideoItem {
         duration: j['duration'] ?? '15:00',
         notesHtml: j['notesHtml'] is String ? j['notesHtml'] : null,
         notesHtmlHi: j['notesHtmlHi'] is String ? j['notesHtmlHi'] : null,
+        pyqQuestions: j['pyqQuestions'] is List ? _readQuestionList(j['pyqQuestions']) : null,
+        mockQuestions: j['mockQuestions'] is List ? _readQuestionList(j['mockQuestions']) : null,
       );
 }
 
@@ -597,7 +601,7 @@ class StudyAppController extends ChangeNotifier {
   List<QuizQuestion> get allMistakeQuestions {
     final allQs = _units
         .expand((u) => u.subTopics)
-        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions]);
+        .expand((s) => [...s.mockQuestions, ...s.pyqQuestions, for(final v in s.videos) ...[...?v.mockQuestions, ...?v.pyqQuestions]]);
     final map = <String, QuizQuestion>{};
     for (final q in allQs) {
       if (_mistakeQuestionIds.contains(q.id)) map[q.id] = q;

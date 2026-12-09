@@ -31,6 +31,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
   bool _celebrate = false;
   bool _hasVideoError = false;
   bool _isFullScreenStudy = false;
+  bool _lectureMockActive = false;
 
   bool _hasUploadedVideo(int index) {
     if (widget.subTopic.videos.isEmpty ||
@@ -72,6 +73,10 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
 
   void _switchVideo(int index) {
     if (index == _activeVideoIndex) return;
+    if (_lectureMockActive) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Submit the current practice mock before switching lectures.')));
+      return;
+    }
     setState(() {
       _activeVideoIndex = index;
       _hasVideoError = false;
@@ -442,16 +447,19 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                                     onToggleFullScreen: _toggleFullScreenStudy,
                                   ),
                                   PyqTab(
-                                    questions: widget.subTopic.pyqQuestions,
+                                    key: ValueKey('lecture-pyq-$_activeVideoIndex'),
+                                    questions: activeVideo?.pyqQuestions ?? widget.subTopic.pyqQuestions,
                                     accentColor: widget.unit.color,
                                     isFullScreen: _isFullScreenStudy,
                                     onToggleFullScreen: _toggleFullScreenStudy,
                                   ),
                                   PracticeMockTab(
-                                    questions: widget.subTopic.mockQuestions,
+                                    key: ValueKey('lecture-mock-$_activeVideoIndex'),
+                                    questions: activeVideo?.mockQuestions ?? widget.subTopic.mockQuestions,
+                                    onAttemptActiveChanged: (active) { _lectureMockActive = active; },
                                     accentColor: widget.unit.color,
                                     title:
-                                        '${widget.subTopic.code} Practice Mock',
+                                        activeVideo?.mockQuestions != null ? '${widget.subTopic.code} • ${activeVideo!.title} Practice Mock' : '${widget.subTopic.code} Practice Mock',
                                     unitNumber: widget.unit.unitNumber,
                                     isFullScreen: _isFullScreenStudy,
                                     onToggleFullScreen: _toggleFullScreenStudy,
@@ -1112,6 +1120,7 @@ class PracticeMockTab extends StatefulWidget {
   final VoidCallback? onToggleFullScreen;
   final VoidCallback? onHighScore;
   final VoidCallback? onReturnToNotes;
+  final ValueChanged<bool>? onAttemptActiveChanged;
 
   const PracticeMockTab({
     super.key,
@@ -1123,6 +1132,7 @@ class PracticeMockTab extends StatefulWidget {
     this.onToggleFullScreen,
     this.onHighScore,
     this.onReturnToNotes,
+    this.onAttemptActiveChanged,
   });
 
   @override
@@ -1206,6 +1216,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
       _answers.clear();
       _flagged.clear();
     });
+    widget.onAttemptActiveChanged?.call(true);
     _timer = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
   }
 
@@ -1221,6 +1232,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
       _timer?.cancel();
       _clock.stop();
       setState(() => _submitted = true);
+      widget.onAttemptActiveChanged?.call(false);
       return;
     }
     final remaining = _remaining();
@@ -1288,6 +1300,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
       _result = result;
       _saveStatus = 'saving';
     });
+    widget.onAttemptActiveChanged?.call(false);
     if (result.correct / result.total >= 0.6) widget.onHighScore?.call();
     _saveAttempt(app, owner, generation, attemptId, attempt, mistakes, url, name, result);
   }
@@ -1440,10 +1453,11 @@ class _PracticeMockTabState extends State<PracticeMockTab>
           Expanded(
             child: MediaQuery(
             data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(MediaQuery.textScalerOf(context).scale(_questionScale))),
-            child: ListView(
+            child: ListView.builder(
               padding: const EdgeInsets.all(16),
-              children: [
-                Container(
+              itemCount: _snapshot.length+1,
+              itemBuilder: (context,index) {
+                if(index==0) return Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -1485,10 +1499,9 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                       Wrap(spacing: 8, alignment: WrapAlignment.center, children: [ShareMockScoreButton(testTitle: widget.title, correct: correct, total: result.total, isHindi: hi), OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Colors.white), onPressed: () => Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())), icon: const Icon(Icons.emoji_events_rounded), label: Text(hi ? 'लीडरबोर्ड' : 'Leaderboard'))]),
                     ],
                   ),
-                ),
-                const SizedBox(height: 14),
-                ...List.generate(_questions.length, (i) {
-                  final q = _questions[i];
+                );
+                  final i=index-1;
+                  final q = _snapshot[i];
                   final opts = q.optionsFor(hi);
                   final skipped = !_answers.containsKey(i);
                   final ok = _answers[i] == q.correctIndex;
@@ -1544,8 +1557,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                       ),
                     ),
                   );
-                }),
-              ],
+              },
             )),
           ),
         ],

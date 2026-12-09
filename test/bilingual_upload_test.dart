@@ -106,6 +106,16 @@ void main(){
     final doc='<article data-question="1" data-type="matchList" data-answer="A"><p data-field="question">Match the list.</p><table data-field="matchRows">'+List.generate(25,(i)=>'<tr><td>Left $i</td><td>Right $i</td></tr>').join()+'</table><p data-option="A">A1</p><p data-option="B">B1</p><p data-option="C">C1</p><p data-option="D">D1</p><p data-field="explanation">Explanation.</p></article>';
     expect(parseBilingualHtml(doc,doc,targetId:'t',isPyq:false).single['matchRows'].length,25);
   });
+  test('lecture banks accept 2000 bilingual questions and reject 2001 without truncation',(){
+    String en(int count)=>List.generate(count,(i)=>q(i+1,'English question ${i+1}?','B')+'<p>Exp: English explanation.</p>').join();
+    String hi(int count)=>List.generate(count,(i)=>q(i+1,'हिंदी प्रश्न ${i+1}?','B')+'<p>Exp: हिंदी व्याख्या।</p>').join();
+    final bank=parseBilingualHtml(en(2000),hi(2000),targetId:'topic_video_a',isPyq:true,requireExplanations:true,maxQuestions:2000);
+    expect(bank.length,2000);
+    expect(bank.last['questionHi'],'हिंदी प्रश्न 2000?');
+    expect(bank.last['explanationHi'],'हिंदी व्याख्या।');
+    expect(bank.last['id'],'topic_video_a_pyq_pair_2000');
+    expect(()=>parseBilingualHtml(en(2001),hi(2001),targetId:'topic_video_a',isPyq:true,maxQuestions:2000),throwsFormatException);
+  });
   test('normalize real YouTube links only',(){
     expect(youtubeUploadId('https://youtu.be/abcdefghijk'),'abcdefghijk');
     expect(youtubeUploadId('https://www.youtube.com/watch?v=abcdefghijk'),'abcdefghijk');
