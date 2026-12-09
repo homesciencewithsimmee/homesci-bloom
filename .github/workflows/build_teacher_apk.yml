@@ -121,7 +121,7 @@ jobs:
         run: |
           flutter pub get
           node test/persistent_session_check.js
-          flutter test test/bilingual_upload_test.dart test/teacher_language_preview_test.dart test/bloom_loading_test.dart
+          flutter test test/bilingual_upload_test.dart test/question_media_widget_test.dart test/teacher_language_preview_test.dart test/bloom_loading_test.dart
           flutter build apk --release --build-number=${{ github.run_number }} -t lib/teacher_admin_app.dart
           cp build/app/outputs/flutter-apk/app-release.apk Simmee-Teacher-Admin.apk
 

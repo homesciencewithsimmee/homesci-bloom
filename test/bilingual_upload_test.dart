@@ -116,6 +116,20 @@ void main(){
     expect(bank.last['id'],'topic_video_a_pyq_pair_2000');
     expect(()=>parseBilingualHtml(en(2001),hi(2001),targetId:'topic_video_a',isPyq:true,maxQuestions:2000),throwsFormatException);
   });
+  test('embedded diagrams preserve stem, option and explanation in each language',(){
+    const image='<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=" alt="Diagram">';
+    String doc(String stem)=>'<article data-question="1" data-type="mcq" data-answer="B"><div data-field="question">$stem$image</div><p data-option="A">One</p><div data-option="B">$image</div><p data-option="C">Three</p><p data-option="D">Four</p><div data-field="explanation">Explanation$image</div></article>';
+    final en=doc('Study the figure.'),hi=doc('चित्र देखें।');
+    final q=parseBilingualHtml(en,hi,targetId:'diagram',isPyq:false,requireExplanations:true).single;
+    expect(q['question'],contains('[[SIMMEE_IMAGE:'));
+    expect(q['questionHi'],contains('चित्र देखें।'));
+    expect(q['options'][1],contains('[[SIMMEE_IMAGE:'));
+    expect(q['explanationHi'],contains('[[SIMMEE_IMAGE:'));
+    expect(q['correctIndex'],1);
+    expect(()=>parseBilingualHtml(en,hi.replaceFirst(image,''),targetId:'t',isPyq:false),throwsFormatException);
+    expect(()=>parseBilingualHtml(en.replaceFirst('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=','https://example.com/x.png'),hi,targetId:'t',isPyq:false),throwsFormatException);
+    expect(()=>parseBilingualHtml('<p>Q1. Figure?</p>'+image,'<p>Q1. Figure?</p>'+image,targetId:'t',isPyq:false),throwsFormatException);
+  });
   test('normalize real YouTube links only',(){
     expect(youtubeUploadId('https://youtu.be/abcdefghijk'),'abcdefghijk');
     expect(youtubeUploadId('https://www.youtube.com/watch?v=abcdefghijk'),'abcdefghijk');

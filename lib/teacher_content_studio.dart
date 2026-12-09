@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'bilingual_upload_parser.dart';
+import 'question_media_widget.dart';
 
 class _PickedHtml{
   final String name,text;
@@ -139,7 +140,7 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
   }
   @override Widget build(BuildContext context){super.build(context);return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(widget.title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
-    Text('${widget.existingCount} questions in this draft bank. Use matching question numbers, types and answer keys in both HTML files. Mix standard MCQs, matching tables, assertion–reason, statements, sequences, chronology, case-based and numerical questions in each file. Include four options, one correct answer and an explanation after each question in both languages. Use the advanced template for mixed formats.'),
+    Text('${widget.existingCount} questions in this draft bank. Use matching question numbers, types and answer keys in both HTML files. Mix standard MCQs, matching tables, assertion–reason, statements, sequences, chronology, case-based and numerical questions in each file. Include four options, one correct answer and an explanation after each question in both languages. Use the advanced template for mixed formats and embedded PNG/JPEG diagrams in both languages. Review every image before saving.'),
     Text('Long passages, options and explanations are kept in full. ${widget.maxQuestions==null?"No fixed question-count limit.":"Up to ${widget.maxQuestions} paired questions in this bank."} Up to 16 MB per language file, subject to available device memory and storage.'),
     if(widget.isPyq)const Text('Only upload verified past-paper material and exam labels.'),
     _fileButton('English MCQ HTML',_en,()=>_pick(false),_busy),
@@ -179,22 +180,22 @@ class _TeacherQuestionLanguagePreviewState extends State<TeacherQuestionLanguage
         final rows=q['matchRows$suffix'] as List?;
         final explanation=q['explanation$suffix'] as String? ?? '';
         return Card(child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('${i+1}. ${q['question$suffix']}',style:const TextStyle(fontWeight:FontWeight.bold)),
+          QuestionMediaText('${i+1}. ${q['question$suffix']}',style:const TextStyle(fontWeight:FontWeight.bold)),
           if(q['type']=='assertionReason')...[
-            Text('${_hi?"कथन":"Assertion"}: ${q['assertion$suffix']}'),
-            Text('${_hi?"कारण":"Reason"}: ${q['reason$suffix']}'),
+            QuestionMediaText('${_hi?"कथन":"Assertion"}: ${q['assertion$suffix']}'),
+            QuestionMediaText('${_hi?"कारण":"Reason"}: ${q['reason$suffix']}'),
           ],
           if(rows!=null) Table(border:TableBorder.all(color:Colors.pink.shade100),children:[
             for(final row in rows)TableRow(children:[
-              for(final cell in row as List)Padding(padding:const EdgeInsets.all(6),child:Text(cell.toString())),
+              for(final cell in row as List)Padding(padding:const EdgeInsets.all(6),child:QuestionMediaText(cell.toString())),
             ]),
           ]),
-          for(var j=0;j<opts.length;j++)Text('${String.fromCharCode(65+j)}) ${opts[j]}',
+          for(var j=0;j<opts.length;j++)QuestionMediaText('${String.fromCharCode(65+j)}) ${opts[j]}',
             style:TextStyle(color:j==q['correctIndex']?Colors.green.shade800:null,fontWeight:j==q['correctIndex']?FontWeight.bold:null)),
           if(explanation.isNotEmpty)...[
             const SizedBox(height:8),
             Text(_hi?'व्याख्या':'Explanation',style:const TextStyle(fontWeight:FontWeight.bold)),
-            Text(explanation),
+            QuestionMediaText(explanation),
           ],
         ])));
       })),

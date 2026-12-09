@@ -10,6 +10,7 @@ import 'animations.dart';
 import 'app_strings_and_notifications.dart';
 import 'auth_and_batch_screens.dart';
 import 'models_and_data.dart';
+import 'question_media_widget.dart';
 
 class LecturePlayerScreen extends StatefulWidget {
   final SyllabusUnit unit;
@@ -761,7 +762,7 @@ class NtaQuestionHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        QuestionMediaText(
           q.textFor(isHi),
           style: const TextStyle(
             fontSize: 15,
@@ -783,14 +784,14 @@ class NtaQuestionHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                QuestionMediaText(
                   q.type == QuestionType.statement
                       ? '${isHi ? "कथन I" : "Statement I"}: $assertion'
                       : '${isHi ? "अभिकथन (A)" : "Assertion (A)"}: $assertion',
                   style: const TextStyle(fontSize: 13.5, height: 1.4),
                 ),
                 const Divider(height: 14),
-                Text(
+                QuestionMediaText(
                   q.type == QuestionType.statement
                       ? '${isHi ? "कथन II" : "Statement II"}: $reason'
                       : '${isHi ? "कारण (R)" : "Reason (R)"}: $reason',
@@ -838,11 +839,11 @@ class NtaQuestionHeader extends StatelessWidget {
                     children: [
                       Padding(
                         padding: const EdgeInsets.all(8),
-                        child: Text(row[0], style: const TextStyle(fontSize: 13)),
+                        child: QuestionMediaText(row[0], style: const TextStyle(fontSize: 13)),
                       ),
                       Padding(
                         padding: const EdgeInsets.all(8),
-                        child: Text(
+                        child: QuestionMediaText(
                           row.length > 1 ? row[1] : '',
                           style: const TextStyle(fontSize: 13),
                         ),
@@ -1025,7 +1026,7 @@ class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
-                                    Expanded(child: Text(opts[optIdx])),
+                                    Expanded(child: QuestionMediaText(opts[optIdx])),
                                     if (icon != null)
                                       Icon(icon, color: iconColor, size: 19),
                                   ],
@@ -1092,7 +1093,7 @@ class _PyqTabState extends State<PyqTab> with AutomaticKeepAliveClientMixin {
                               color: const Color(0xFFF3E5F5),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Text(
+                            child: QuestionMediaText(
                               '${hi ? "व्याख्या" : "Solution"}: ${q.explanationFor(hi)}',
                               style: const TextStyle(fontSize: 13.5, height: 1.4),
                             ),
@@ -1535,18 +1536,18 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                             isHi: hi,
                           ),
                           const SizedBox(height: 6),
-                          Text(
+                          QuestionMediaText(
                             '${hi ? "सही उत्तर" : "Correct"}: ${opts[q.correctIndex]}',
                             style: TextStyle(
                               color: Colors.green.shade800,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          if (!skipped) Text('${hi ? "आपका उत्तर" : "Your answer"}: ${opts[_answers[i]!]}'),
+                          if (!skipped) QuestionMediaText('${hi ? "आपका उत्तर" : "Your answer"}: ${opts[_answers[i]!]}'),
                           if (!skipped) FloralAnswerFeedback(
                             key: ValueKey('result-feedback-${q.id}-$i'),
                             correct: ok, isHindi: hi),
-                          Text(
+                          QuestionMediaText(
                             q.explanationFor(hi),
                             style: TextStyle(
                               color: Colors.grey.shade700,
@@ -1658,7 +1659,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                             ),
                           ),
                           const SizedBox(width: 12),
-                          Expanded(child: Text(opts[optIdx])),
+                          Expanded(child: QuestionMediaText(opts[optIdx])),
                         ],
                       ),
                     ),

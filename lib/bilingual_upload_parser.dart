@@ -1,5 +1,6 @@
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
+import 'question_media.dart';
 
 const bilingualHtmlTemplate = '''<!doctype html>
 <html lang="en"><meta charset="utf-8"><body>
@@ -36,7 +37,7 @@ const structuredHtmlTemplate = '''<!doctype html>
 </article>
 </body></html>''';
 
-const pairedHtmlPrompt = '''Create exactly TWO separate UTF-8 HTML files: one English and one Hindi, containing ALL my supplied questions in order. Do not invent or omit questions, options, answer keys, explanations or verified exam dates. Use the same unique question number, question type and option order in both files. Each article must have four options and exactly one correct answer. Use <article data-question="1" data-type="mcq" data-answer="C">. Types: mcq, matchList, assertionReason, statement, multipleStatement, sequence, chronology, caseBased, numerical, application. Use <div data-field="question"> for the complete stem, case passage, numbered statements or sequence items (use separate paragraphs or line breaks). Repeat the complete passage in each dependent question article so it is readable on its own. Preserve all long options and explanations without summarizing or shortening. There is no fixed question-count or text-length cap, but files must fit the app's upload size and device memory. For assertionReason add separate data-field="assertion" and data-field="reason" elements. For matchList add a <table data-field="matchRows"> with at least two two-cell rows (no header row, merged cells or reordered entries). Put exactly four <p data-option="A"> through D after the stem. After the options, put <div data-field="explanation"> with the full supplied explanation, in that file's language; paragraphs, line breaks and bullet lists are allowed. A written answer may also be supplied using <p data-field="answer">C</p> and must agree with data-answer. Optional data-field="year" must use the same verified exam session label in both files. Close each article before the next. Do not include unlabelled content outside articles, scripts, images, CSS-dependent answers or nested articles. If any content is unclear or missing, flag it separately for teacher review, never guess.''';
+const pairedHtmlPrompt = '''Create exactly TWO separate UTF-8 HTML files: one English and one Hindi, containing ALL my supplied questions in order. Do not invent or omit questions, options, answer keys, explanations or verified exam dates. Use the same unique question number, question type and option order in both files. Each article must have four options and exactly one correct answer. Use <article data-question="1" data-type="mcq" data-answer="C">. Types: mcq, matchList, assertionReason, statement, multipleStatement, sequence, chronology, caseBased, numerical, application. Use <div data-field="question"> for the complete stem, case passage, numbered statements or sequence items (use separate paragraphs or line breaks). Repeat the complete passage in each dependent question article so it is readable on its own. Preserve all long options and explanations without summarizing or shortening. There is no fixed question-count or text-length cap, but files must fit the app's upload size and device memory. For assertionReason add separate data-field="assertion" and data-field="reason" elements. For matchList add a <table data-field="matchRows"> with at least two two-cell rows (no header row, merged cells or reordered entries). Put exactly four <p data-option="A"> through D after the stem. After the options, put <div data-field="explanation"> with the full supplied explanation, in that file's language; paragraphs, line breaks and bullet lists are allowed. A written answer may also be supplied using <p data-field="answer">C</p> and must agree with data-answer. Optional data-field="year" must use the same verified exam session label in both files. Close each article before the next. For a diagram or image in the stem, an option, a matching-table cell or an explanation, embed the original static PNG/JPEG bytes as <img src="data:image/png;base64,..." alt="Short caption"> inside that field (JPEG uses image/jpeg). Never invent or redraw the original image. Include all needed images in both files. Use at most 2 MB per image and 4096 pixels per side, and keep each complete HTML file within 16 MB. Do not use external URLs, relative paths, SVG, animated images, scripts, CSS-dependent answers, unlabelled content or nested articles. If any content is unclear or missing, flag it separately for teacher review, never guess.''';
 
 String? youtubeUploadId(String raw) {
   final value=raw.trim(), pattern=RegExp(r'^[A-Za-z0-9_-]{11}$');
@@ -95,10 +96,20 @@ String _questionText(dom.Element root) {
   final out=StringBuffer();
   void visit(dom.Node node) {
     if(node is dom.Text) {
+      if(node.data.contains(questionImageMarker))throw const FormatException('Reserved image marker in text. Use an embedded img element.');
       out.write(node.data.replaceAll(RegExp(r'\s+'),' '));
       return;
     }
     if(node is! dom.Element)return;
+    if(node.localName=='img'){
+      final alt=(node.attributes['alt']??'').trim();
+      if(alt.contains(questionImageMarker))throw const FormatException('Reserved marker in image caption.');
+      out.write('\n');
+      if(alt.isNotEmpty)out.write('$alt\n');
+      out.write(questionImageToken(node.attributes['src']??''));
+      out.write('\n');
+      return;
+    }
     final block=_blocks.contains(node.localName);
     if(block)out.write('\n');
     if(node.localName=='li')out.write('• ');
@@ -132,6 +143,8 @@ class _Question{
 Map<int,_Question> _parse(String source,String lang){
   final document=html.parse(source);
   if(document.querySelector('[data-question]')!=null)return _parseStructured(document,lang);
+  if(document.querySelector('img,svg,picture,canvas')!=null)throw FormatException('$lang: use the advanced HTML template for images; no images were imported.');
+  if(source.contains(questionImageMarker))throw FormatException('$lang: reserved image marker in text.');
   final questions=<int,_Question>{};
   final qp=RegExp(r'^(?:(?:Q(?:uestion)?\.?|प्रश्न)\s*)?([0-9०-९]+)\s*[.):\-]\s*(.+)$',caseSensitive:false);
   final op=RegExp(r'^\(?([A-Da-dकखगघ])\s*[.)：:]\s*(.+)$');
@@ -205,13 +218,16 @@ Map<int,_Question> _parseStructured(dom.Document document,String lang){
       'chronology':'statement','caseBased':'mcq','numerical':'mcq','application':'mcq'};
     final type=types[rawType];
     if(type==null)fail('Q$n: unsupported question type.');
-    if(card.querySelector('script,style,img,iframe,object,embed,svg,[hidden]')!=null)fail('Q$n: remove hidden or unsupported content.');
-    String visible(dom.Element e)=>_questionText(e);
+    if(card.querySelector('script,style,iframe,object,embed,svg,picture,canvas,video,audio,template,noscript,[hidden]')!=null)fail('Q$n: remove hidden or unsupported content.');
+    String visible(dom.Element e){
+      try{return _questionText(e);}on FormatException catch(ex){fail('Q$n: ${ex.message}');}
+    }
     dom.Element? field(String key,{bool requiredField=false}){
       final nodes=card.querySelectorAll('[data-field="$key"]');
       if(nodes.length>1||(requiredField&&nodes.isEmpty))fail('Q$n: missing or repeated $key.');
       if(nodes.isEmpty)return null;
       if(nodes.single.parent!=card)fail('Q$n: $key must be a direct field of the article.');
+      if((key=='answer'||key=='year')&&(nodes.single.localName=='img'||nodes.single.querySelector('img')!=null))fail('Q$n: answer keys and exam labels must be text.');
       if(key!='matchRows'&&nodes.single.querySelector('table')!=null)fail('Q$n: use matchRows for a matching table; other tables need a supported format.');
       if(visible(nodes.single).isEmpty)fail('Q$n: empty $key.');
       return nodes.single;
@@ -293,6 +309,11 @@ List<Map<String,dynamic>> parseBilingualHtml(String english,String hindi,{requir
     if(requireExplanations&&(a.explanation.trim().isEmpty||b.explanation.trim().isEmpty)){
       throw FormatException('Q$n: add an explanation in ${a.explanation.trim().isEmpty&&b.explanation.trim().isEmpty?"both languages":a.explanation.trim().isEmpty?"English":"Hindi"}.');
     }
+    List<String> imageFields(_Question q)=>[q.question,...q.options,q.explanation,q.assertion,q.reason,...?q.matchRows?.expand((r)=>r)];
+    final af=imageFields(a),bf=imageFields(b);
+    if(af.length==bf.length){for(var k=0;k<af.length;k++){
+      if(questionImagePattern.allMatches(af[k]).length!=questionImagePattern.allMatches(bf[k]).length)throw FormatException('Q$n: image counts differ between English and Hindi in a question field.');
+    }}
     if(a.type!=b.type)throw FormatException('Q$n: English and Hindi question types disagree.');
     if(a.matchRows?.length!=b.matchRows?.length)throw FormatException('Q$n: English and Hindi match-table row counts disagree.');
     if(a.answer!=b.answer)throw FormatException('Q$n: English and Hindi answer keys disagree. Check option order.');
