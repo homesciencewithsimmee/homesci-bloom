@@ -55,23 +55,21 @@ jobs:
 
       - name: Collect Code & Wire Doubts + Students Tabs
         run: |
-          mkdir -p /tmp/my_code/lib
-          # Only use the canonical source tree; never flatten nested duplicates.
+          # Generate the temporary Android host outside the tracked source tree.
           if find lib -mindepth 2 -type f -name '*.dart' -print -quit | grep -q .; then
             echo "Unexpected nested Dart source; normalize paths before building." >&2
             exit 1
           fi
-          cp lib/*.dart /tmp/my_code/lib/
-          cp pubspec.yaml /tmp/my_code/pubspec.yaml
-          LOGO_FILE=$(find . -maxdepth 3 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) ! -path "./.git/*" | head -n 1)
-          [ -n "$LOGO_FILE" ] && cp "$LOGO_FILE" /tmp/my_code/raw_logo
-          rm -rf lib Lib android
-          flutter create . --project-name homesci_bloom_net --org com.simmeeteacher --platforms=android
-          # Remove only the untracked template test, never a repository test.
-          if ! git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1; then rm -f test/widget_test.dart; fi
-          rm -rf lib
-          cp -r /tmp/my_code/lib ./
-          cp /tmp/my_code/pubspec.yaml ./
+          mkdir -p /tmp/my_code
+          cp Home_Science_Logo_4K_Refined.png /tmp/my_code/raw_logo
+          host=$(mktemp -d "$RUNNER_TEMP/simmee-host.XXXXXX")
+          flutter create --no-pub --project-name homesci_bloom_net --org com.simmeeteacher --platforms=android "$host"
+          if [ -e android ]; then
+            echo "Android host already exists; refusing to overwrite it." >&2
+            exit 1
+          fi
+          cp -r "$host/android" ./
+          if [ ! -f .metadata ]; then cp "$host/.metadata" ./; fi
 
           python3 - << 'PYEOF'
           import re
@@ -108,14 +106,37 @@ jobs:
           grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$MANIFEST"
 
           if [ -f "android/app/build.gradle.kts" ]; then
-            printf '\nandroid {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> android/app/build.gradle.kts
+            printf '\nandroid {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }\n}\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> android/app/build.gradle.kts
           elif [ -f "android/app/build.gradle" ]; then
-            printf '\nandroid {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> android/app/build.gradle
+            printf '\nandroid {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n}\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> android/app/build.gradle
           fi
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Capture generated project for source migration
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: teacher-generated-project
+          retention-days: 7
+          include-hidden-files: true
+          path: |
+            lib/
+            android/
+            assets/
+            .metadata
+            pubspec.yaml
+            pubspec.lock
+            !android/local.properties
+            !android/key.properties
+            !android/**/*.jks
+            !android/**/*.keystore
+            !android/.gradle/**
+            !android/**/build/**
 
       - name: Build Teacher Admin Release APK
         run: |
-          flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
           flutter build apk --release --build-name=3.0.${{ github.run_number }} --build-number=${{ github.run_number }} -t lib/teacher_admin_app.dart

@@ -4,7 +4,7 @@ Flutter student learning app and separate teacher administration app. The canoni
 
 ## Build and validation
 
-Use Flutter **3.50.2**, Java 17 and the Android SDK. The GitHub Actions workflows currently generate the Android host project, apply legacy source integration scripts, fetch dependencies, run Flutter analysis and unit tests, and build APKs. The Android host and dependency lockfile still need to be committed after verification. Avoid running flutter create over the source tree manually.
+Use Flutter **3.50.2**, Java 17 and the Android SDK. The GitHub Actions workflows currently generate the Android host project, apply legacy source integration scripts, fetch dependencies, run Flutter analysis and unit tests, and build APKs. Android hosts are now generated in a temporary directory without deleting tracked source files. Validation runs upload a generated-project artifact (without signing keys or local Android settings) containing the resolved lockfile, generated Android project and integrated source. Review and commit the generated files before removing the legacy integration steps. Avoid running flutter create over the source tree manually.
 
 Open a pull request targeting main for both validation builds. Download the student-validation-apk and teacher-validation-apk artifacts from the corresponding Actions runs. These are test builds, not upgrade-compatible releases. Do not distribute them to existing users. Review analysis failures before merging.
 
@@ -26,4 +26,4 @@ Main builds fail closed if the original key or expected certificate is missing. 
 
 ## Pending work
 
-Track Android host scaffolding, lockfile, removal of build-time source rewrites, Android lint cleanup, authentication, payment authorization and cloud synchronization separately. A successful APK build is not proof of runtime security or correctness.
+Track Android host scaffolding, lockfile, removal of build-time source rewrites, verification of restored Android lint checks, authentication, payment authorization and cloud synchronization separately. A successful APK build is not proof of runtime security or correctness.
