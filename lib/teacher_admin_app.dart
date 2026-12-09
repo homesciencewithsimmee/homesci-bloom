@@ -279,8 +279,62 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
     if (mounted) setState(() => _busy = false);
   }
 
+  final Map<String,String?> _contentRevisions={};
+  Future<void> _loadPublishedTopic() async {
+    if(_busy)return;
+    final id=_sub.id;
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Load published test topic?'),content:const Text('This replaces the selected local topic draft with its published test version. Copy your draft first if needed.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Load'))]));
+    if(!mounted||confirm!=true||_sub.id!=id)return;
+    setState(()=>_busy=true);
+    try{
+      final r=await PilotBackend.post({'action':'content_get_v1','topicId':id});
+      if(r['ok']!=true)throw FormatException(r['error']?.toString()??'Could not load content.');
+      if(!mounted||_sub.id!=id)return;
+      if(r['topic']==null){_contentRevisions[id]=null;_msg('No published test version yet. Your draft is unchanged.');return;}
+      final previous=_subStore[id];
+      _subStore[id]=Map<String,dynamic>.from(r['topic'] as Map);
+      try{await _saveLocal();}catch(_){if(previous!=null)_subStore[id]=previous;rethrow;}
+      _contentRevisions[id]=r['revision'] as String?;
+      if(mounted){_syncNote();_msg('Published test topic loaded.');}
+    }catch(e){_msg(e is FormatException?e.message.toString():'Content service unavailable. Check backend setup.');}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
   Future<void> _publishLive() async {
-    _msg('Publishing is disabled in the staging app. Your live content is protected.');
+    if(_busy)return;
+    final id=_sub.id;
+    final topic=jsonDecode(jsonEncode(_curSub())) as Map<String,dynamic>;
+    if(utf8.encode(jsonEncode(topic)).length>2*1024*1024){_msg('Test publishing supports up to 2 MB per topic. Your draft is retained.');return;}
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Publish this free test topic?'),content:Text('This replaces the entire published test topic, including removed lectures and question banks. Only free content is included. Production and premium content stay unchanged. Topic: '+_sub.title),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Publish test topic'))]));
+    if(!mounted||confirm!=true||_sub.id!=id)return;
+    setState(()=>_busy=true);
+    try{
+      if(!_contentRevisions.containsKey(id)){
+        final r=await PilotBackend.post({'action':'content_get_v1','topicId':id});
+        if(r['ok']!=true)throw FormatException(r['error']?.toString()??'Backend setup required');
+        if(r['revision']!=null)throw const FormatException('A published version exists. Load it before editing and publishing again. Back up this draft first.');
+        _contentRevisions[id]=null;
+      }
+      final r=await PilotBackend.post({'action':'content_publish_v1','topicId':id,'expectedRevision':_contentRevisions[id],'topic':topic});
+      if(r['ok']!=true)throw FormatException(r['error']?.toString()??'Publication not confirmed');
+      _contentRevisions[id]=r['revision'] as String?;
+      _msg('Test topic published. Students can refresh study content.');
+    }catch(e){_msg(e is FormatException?e.message.toString():'Publication not confirmed. Load published content before retrying.');}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
+  Future<void> _restorePublishedTopic() async {
+    if(_busy)return;
+    final id=_sub.id;
+    if(_contentRevisions[id]==null){_msg('Load published test topic first.');return;}
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Restore previous published version?'),content:const Text('Students will receive the previous test snapshot. Your local draft is unchanged.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Restore'))]));
+    if(!mounted||confirm!=true||_sub.id!=id)return;
+    setState(()=>_busy=true);
+    try{
+      final r=await PilotBackend.post({'action':'content_restore_v1','topicId':id,'expectedRevision':_contentRevisions[id]});
+      if(r['ok']!=true)throw FormatException(r['error']?.toString()??'Restore not confirmed');
+      _contentRevisions.remove(id);
+      _msg('Previous test version restored. Load it before further editing.');
+    }catch(e){_msg(e is FormatException?e.message.toString():'Restore not confirmed.');}
+    finally{if(mounted)setState(()=>_busy=false);}
   }
 
   void _tokenDialog() {
@@ -481,7 +535,9 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
       _topicPickerBar(),
       Expanded(child: ListView(key: ValueKey('studio-$id'),padding: const EdgeInsets.all(12),children: [
         const Text('Quick Upload Studio',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
-        const Text('Select a topic, upload matching files, review and save. Drafts are saved on this teacher account. Live publishing remains disabled in staging.'),
+        const Text('Select a topic, upload matching files, review and save. Drafts are saved locally. Publish only the selected free topic to the test student app after backend setup.'),
+        Wrap(spacing:8,runSpacing:4,children:[FilledButton.icon(onPressed:_busy?null:_publishLive,icon:const Icon(Icons.cloud_upload_outlined),label:const Text('Publish test topic')),OutlinedButton(onPressed:_busy?null:_loadPublishedTopic,child:const Text('Load published test topic')),OutlinedButton(onPressed:_busy?null:_restorePublishedTopic,child:const Text('Restore previous version'))]),
+        const Text('Test publishing: free content only; 2 MB per topic, 8 MB total. Larger drafts remain local.'),
         Text('${(d['videos'] as List).length} lectures • ${(d['pyqQuestions'] as List).length} PYQs • ${(d['mockQuestions'] as List).length} mocks'),
         TeacherVideoPairCard(key:ValueKey('video-$id'),topicTitle:_sub.title,onSave:(video)=>_saveStudioVideo(id,video)),
         const SizedBox(height:12),
@@ -838,7 +894,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
                   style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32), padding: const EdgeInsets.symmetric(vertical: 13)),
                   onPressed: null,
                   icon: Icon(_busy ? Icons.hourglass_top : Icons.rocket_launch_rounded),
-                  label: Text(_busy ? 'Working...' : 'Live publishing disabled in test', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  label: Text(_busy ? 'Working...' : 'Publish free topics from Quick Upload', style: const TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ),
             ),

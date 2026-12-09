@@ -33,6 +33,7 @@ Future<void> main() async {
   sessionController.onAccountChanged = (email) async {
     await appController.loadForAccount(email);
     await billingController.init();
+    if(email!=null) appController.syncFromCloud();
   };
 
   await configController.load();

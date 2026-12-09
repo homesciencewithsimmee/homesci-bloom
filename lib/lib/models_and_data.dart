@@ -431,11 +431,12 @@ class StudyAppController extends ChangeNotifier {
     final raw = decoded['subTopics'];
     if (raw is! List) throw const FormatException('Invalid public syllabus content');
     final updated = <String, SubTopic>{};
+    final stagingIds=<String>{};
     for (final item in raw) {
       if (item is! Map) continue;
       try {
         final topic = SubTopic.fromJson(Map<String, dynamic>.from(item));
-        if (topic.id.isNotEmpty) updated[topic.id] = topic;
+        if (topic.id.isNotEmpty) {updated[topic.id] = topic;if(item['_stagingRevision'] is String)stagingIds.add(topic.id);}
       } catch (_) {}
     }
     return actualHomeScienceUnits.map((unit) => SyllabusUnit(
@@ -452,29 +453,68 @@ class StudyAppController extends ChangeNotifier {
           description: uploaded.description.trim().isEmpty ? base.description : uploaded.description,
           videos: uploaded.videos, notesContent: uploaded.notesContent,
           notesContentHi: uploaded.notesContentHi,
-          mockQuestions: mocks.isEmpty ? base.mockQuestions : mocks,
+          mockQuestions: mocks.isEmpty && !stagingIds.contains(base.id) ? base.mockQuestions : mocks,
           pyqQuestions: uniquePracticeQuestions(uploaded.pyqQuestions));
       }).toList(),
     )).toList();
   }
 
+  int _syncGeneration=0;
   Future<String> syncFromCloud([String? customUrl]) async {
+    final sync=++_syncGeneration;
+    final account=PilotBackend.email;
     final url = (customUrl != null && customUrl.isNotEmpty) ? customUrl : remoteContentUrl;
     if (url.isEmpty) return 'Content is up to date';
     try {
-      final uri = Uri.parse(url);
-      final fresh = uri.replace(queryParameters: {...uri.queryParameters,
-        'v': DateTime.now().millisecondsSinceEpoch.toString()});
-      final res = await http.get(fresh, headers: const {'Cache-Control': 'no-cache'})
-        .timeout(const Duration(seconds: 12));
-      if (res.statusCode != 200) return 'Could not sync right now.';
-      final decoded = await compute(_decodeJsonInBackground, res.body);
-      final merged = _mergePublicContent(decoded);
-      _units = merged;
-      notifyListeners();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('bloom_cached_cloud_json', res.body);
-      return 'Practice content updated successfully.';
+      final prefs=await SharedPreferences.getInstance();
+      final cached=prefs.getString('bloom_cached_cloud_json');
+      final old=cached==null?<String,dynamic>{}:await compute(_decodeJsonInBackground,cached);
+      final prior=<String,Map<String,dynamic>>{};
+      for(final item in (old['subTopics'] as List? ?? [])){
+        if(item is Map&&item['_stagingRevision'] is String)prior[item['id'].toString()]=Map<String,dynamic>.from(item);
+      }
+      Map<String,dynamic> decoded;
+      try{
+        final uri=Uri.parse(url);
+        final fresh=uri.replace(queryParameters:{...uri.queryParameters,'v':DateTime.now().millisecondsSinceEpoch.toString()});
+        final res=await http.get(fresh,headers:const {'Cache-Control':'no-cache'}).timeout(const Duration(seconds:12));
+        if(res.statusCode!=200)throw StateError('Content unavailable');
+        decoded=await compute(_decodeJsonInBackground,res.body);
+        if(decoded['subTopics'] is! List)throw const FormatException('Invalid content');
+      }catch(_){
+        if(old['subTopics'] is! List)return 'Offline mode active.';
+        decoded=old;
+      }
+      var overlay=prior;
+      var stagingFailed=false;
+      if(account!=null&&PilotBackend.email==account&&customUrl==null){
+        try{
+          final manifest=await PilotBackend.post({'action':'content_manifest_v1'});
+          if(manifest['ok']!=true||manifest['topics'] is! List)throw StateError('Content service unavailable');
+          final next=<String,Map<String,dynamic>>{};
+          for(final entry in manifest['topics'] as List){
+            if(sync!=_syncGeneration||PilotBackend.email!=account)return 'Content refresh interrupted.';
+            final id=entry['id'] as String,revision=entry['revision'] as String;
+            if(prior[id]?['_stagingRevision']==revision){next[id]=prior[id]!;continue;}
+            final result=await PilotBackend.post({'action':'content_get_v1','topicId':id});
+            if(result['ok']!=true||result['revision']!=revision||result['topic'] is! Map)throw StateError('Content changed during refresh');
+            next[id]={...Map<String,dynamic>.from(result['topic'] as Map),'_stagingRevision':revision};
+          }
+          overlay=next;
+        }catch(_){stagingFailed=true;}
+      }
+      if(sync!=_syncGeneration||PilotBackend.email!=account)return 'Content refresh interrupted.';
+      final topics=<String,dynamic>{};
+      for(final item in decoded['subTopics'] as List){
+        if(item is Map&&item['_stagingRevision']==null)topics[item['id'].toString()]=item;
+      }
+      topics.addAll(overlay);
+      final combined={'subTopics':topics.values.toList()};
+      final merged=_mergePublicContent(combined);
+      if(!await prefs.setString('bloom_cached_cloud_json',jsonEncode(combined)))return 'Could not save study content.';
+      if(sync!=_syncGeneration||PilotBackend.email!=account)return 'Content refresh interrupted.';
+      _units=merged;notifyListeners();
+      return stagingFailed?'Saved study content available. Test content refresh unavailable.':'Practice content updated successfully.';
     } catch (_) {
       return 'Offline mode active.';
     }
