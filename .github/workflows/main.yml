@@ -109,12 +109,6 @@ jobs:
             }"""
               ls = re.sub(r"void _openAskDoubtSheet\(bool hi\) \{[\s\S]*?(?=\n  @override\n  void dispose\(\))", new_fn + "\n", ls, count=1)
               ls = re.sub(r"const Positioned\.fill\(\s*child:\s*CuteStudyBuddyOverlay\(active:\s*true\),\s*\)", "Positioned.fill(child: CuteStudyBuddyOverlay(active: ConfigScope.of(context).showBouncingEmojis))", ls)
-              ls = ls.replace("final Map<int, int> _answers = {};", "final Map<int, int> _answers = {};\n  final Set<int> _flagged = {};", 1)
-              ls = ls.replace("_answers.clear();", "_answers.clear();\n      _flagged.clear();", 1)
-              ls = ls.replace("setState(() => _submitted = true);", "GrowthApi.submitMockScore(url: ConfigScope.of(context).doubtApiUrl, email: SessionScope.of(context).userGmail ?? 'student@gmail.com', name: SessionScope.of(context).displayName, testTitle: widget.title, score: correct * 2, total: widget.questions.length * 2);\n    setState(() => _submitted = true);\n    SmartRatePrompt.maybeShowAfterGoodScore(context, accuracyPercent: widget.questions.isEmpty ? 0 : ((correct / widget.questions.length) * 100).round(), storeUrl: ConfigScope.of(context).updateUrl, isHindi: SessionScope.of(context).isHindi);", 1)
-              ls = ls.replace("label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),\n                      ),", "label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),\n                      ),\n                      const SizedBox(height: 8),\n                      Wrap(spacing: 8, alignment: WrapAlignment.center, children: [ShareMockScoreButton(testTitle: widget.title, correct: correct, total: widget.questions.length, isHindi: hi), OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Colors.amberAccent, side: const BorderSide(color: Colors.amberAccent)), onPressed: () => Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())), icon: const Icon(Icons.emoji_events_rounded, size: 16), label: Text(hi ? 'लीडरबोर्ड' : 'Leaderboard'))]),", 1)
-              ls = ls.replace("trailing: ValueListenableBuilder<int>(", "trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(visualDensity: VisualDensity.compact, icon: Icon(_flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag, size: 18, color: _flagged.contains(_idx) ? Colors.purple : Colors.grey), onPressed: () => setState(() => _flagged.contains(_idx) ? _flagged.remove(_idx) : _flagged.add(_idx))), IconButton(visualDensity: VisualDensity.compact, icon: Icon(Icons.grid_view_rounded, size: 18, color: widget.accentColor), onPressed: () => showNtaQuestionPalette(context: context, total: widget.questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) => setState(() => _idx = i))), ValueListenableBuilder<int>(", 1)
-              ls = ls.replace("fontSize: 12,\n              ),\n            ),\n          ),\n        ),", "fontSize: 12,\n              ),\n            ),\n          ),]),\n        ),", 1)
               ls = ls.replace("child: Text(hi ? 'पुनः प्रयास' : 'Reset'),\n                              ),", "child: Text(hi ? 'पुनः प्रयास' : 'Reset'),\n                              ),\n                            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Report', icon: const Icon(Icons.flag_outlined, size: 17, color: Colors.grey), onPressed: () => showReportQuestionDialog(context: context, questionText: q.textFor(hi), isHindi: hi)),", 1)
               ls = re.sub(
                   r"body:\s*Stack\(\s*children:\s*\[\s*// 1\.[^\n]*\n\s*Align\(\s*alignment:\s*Alignment\.topCenter,\s*child:\s*(FeminineVideoFrame\([\s\S]*?\)),\s*\),\s*// 2\.[^\n]*\n\s*AnimatedPadding\([\s\S]*?child:\s*Material\(",
@@ -173,6 +167,7 @@ jobs:
       - name: Build Release APK
         run: |
           flutter pub get
+          dart test/practice_logic_check.dart
           flutter build apk --release --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk
 

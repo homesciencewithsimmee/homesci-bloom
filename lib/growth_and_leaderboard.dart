@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'pilot_backend.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,13 +40,15 @@ class GrowthApi {
     required String email,
     required String name,
     required String testTitle,
+    required String attemptId,
     required int score,
     required int total,
   }) async {
     try {
+      if (PilotBackend.email != email || attemptId.isEmpty || total <= 0 || score < 0 || score > total) return null;
       final data = await _post(url, {
         'action': 'submit_score',
-        'attemptId': List.generate(16, (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0')).join(),
+        'attemptId': attemptId,
         'email': email,
         'name': name,
         'testTitle': testTitle,
@@ -59,17 +60,17 @@ class GrowthApi {
     return null;
   }
 
-  static Future<List<Map<String, dynamic>>> fetchLeaderboard(String url) async {
+  static Future<String> fetchLeaderboardStatus(String url) async {
     try {
       final data = await _post(url, {'action': 'get_leaderboard'});
-      if (data['ok'] == true) {
-        return List<Map<String, dynamic>>.from(
-          (data['entries'] as List? ?? [])
-              .map((e) => Map<String, dynamic>.from(e)),
-        );
+      if (data['ok'] == true && data['status'] == 'awaiting_server_scoring') {
+        return 'awaiting_server_scoring';
       }
-    } catch (_) {}
-    return [];
+      // The pilot has no verified, same-exam ranking contract. Never rank raw submissions.
+      return 'not_verified';
+    } catch (_) {
+      return 'unavailable';
+    }
   }
 
   static Future<Map<String, dynamic>?> fetchTeacherStudents(
@@ -117,113 +118,59 @@ class LeaderboardScreen extends StatefulWidget {
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
   bool _loading = true;
-  List<Map<String, dynamic>> _entries = [];
+  String _status = 'unavailable';
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _load(); });
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
+    final owner = PilotBackend.email;
     final url = ConfigScope.of(context).doubtApiUrl;
     setState(() => _loading = true);
-    final list = await GrowthApi.fetchLeaderboard(url);
-    if (mounted) {
-      setState(() {
-        _entries = list;
-        _loading = false;
-      });
-    }
+    final status = await GrowthApi.fetchLeaderboardStatus(url);
+    if (!mounted) return;
+    setState(() {
+      _status = owner == PilotBackend.email ? status : 'unavailable';
+      _loading = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final cfg = ConfigScope.of(context);
     final hi = SessionScope.of(context).isHindi;
-
     return Scaffold(
       appBar: AppBar(
         backgroundColor: cfg.primaryColor,
         foregroundColor: Colors.white,
-        title: Text(hi ? '🏆 मॉक टेस्ट लीडरबोर्ड' : '🏆 Top Scholars Leaderboard'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: _load,
-          ),
-        ],
+        title: Text(hi ? 'मॉक टेस्ट लीडरबोर्ड' : 'Mock Leaderboard'),
+        actions: [IconButton(icon: const Icon(Icons.refresh_rounded), onPressed: _loading ? null : _load)],
       ),
       body: SafeArea(
-        top: false,
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _entries.isEmpty
-                ? Center(
-                    child: Text(
-                      hi
-                          ? 'पहला मॉक टेस्ट दें और #1 रैंक पाएं! 🏆'
-                          : 'Take a Mock Test to claim Rank #1! 🏆',
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(14),
-                    itemCount: _entries.length,
-                    itemBuilder: (_, i) {
-                      final e = _entries[i];
-                      final medal = i == 0
-                          ? '🥇'
-                          : i == 1
-                              ? '🥈'
-                              : i == 2
-                                  ? '🥉'
-                                  : '#${i + 1}';
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: i < 3
-                                ? const Color(0xFFFFF8E1)
-                                : cfg.primaryColor.withAlpha(28),
-                            child: Text(
-                              medal,
-                              style: TextStyle(
-                                fontSize: i < 3 ? 20 : 13,
-                                fontWeight: FontWeight.bold,
-                                color: cfg.primaryColor,
-                              ),
-                            ),
-                          ),
-                          title: Text(
-                            e['name'] ?? 'Scholar',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: Text(
-                            '${e['testTitle']} • ${e['date']}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: cfg.primaryColor.withAlpha(24),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '${e['percent']}%',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: cfg.primaryColor,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+        child: Center(
+          child: _loading ? const CircularProgressIndicator() : Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.verified_user_outlined, size: 48),
+              const SizedBox(height: 12),
+              Text(_status == 'awaiting_server_scoring' || _status == 'not_verified'
+                ? (hi ? 'सत्यापित रैंकिंग अभी उपलब्ध नहीं है।' : 'Verified rankings are not available yet.')
+                : (hi ? 'लीडरबोर्ड कनेक्शन उपलब्ध नहीं है।' : 'Leaderboard connection unavailable.'),
+                textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              const SizedBox(height: 8),
+              Text(hi
+                ? 'अभ्यास के अंक स्थानीय परिणाम हैं। सर्वर सत्यापन के बिना रैंक या प्रतिशतक नहीं दिखाए जाएंगे।'
+                : 'Practice scores are local results. Rank and percentile will only be shown after server-verified scoring for the same exam.',
+                textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              OutlinedButton(onPressed: _load, child: Text(hi ? 'रीफ्रेश' : 'Refresh')),
+            ]),
+          ),
+        ),
       ),
     );
   }

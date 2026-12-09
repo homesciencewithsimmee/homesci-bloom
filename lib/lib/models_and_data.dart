@@ -208,6 +208,8 @@ class SyllabusUnit {
 }
 
 class MockAttempt {
+  final String? attemptId;
+  final int? incorrect, skipped;
   final String title;
   final int unitNumber;
   final int correct;
@@ -216,6 +218,9 @@ class MockAttempt {
   final String dateIso;
 
   const MockAttempt({
+    this.attemptId,
+    this.incorrect,
+    this.skipped,
     required this.title,
     required this.unitNumber,
     required this.correct,
@@ -227,6 +232,9 @@ class MockAttempt {
   double get accuracy => total == 0 ? 0 : (correct / total);
 
   Map<String, dynamic> toJson() => {
+        'attemptId': attemptId,
+        'incorrect': incorrect,
+        'skipped': skipped,
         'title': title,
         'unitNumber': unitNumber,
         'correct': correct,
@@ -236,6 +244,9 @@ class MockAttempt {
       };
 
   factory MockAttempt.fromJson(Map<String, dynamic> j) => MockAttempt(
+        attemptId: j['attemptId'] as String?,
+        incorrect: j['incorrect'] as int?,
+        skipped: j['skipped'] as int?,
         title: j['title'] ?? 'Mock Test',
         unitNumber: j['unitNumber'] ?? 0,
         correct: j['correct'] ?? 0,
@@ -310,6 +321,8 @@ class StudyAppController extends ChangeNotifier {
   String? _owner;
   SharedPreferences? _prefs;
   int _generation = 0;
+  int get accountGeneration => _generation;
+  bool get canRecordPractice => _canWrite;
   String _key(String k) => 'study_v3:${Uri.encodeComponent(_owner!)}:$k';
   bool get _canWrite => _owner != null && _owner == PilotBackend.email && _prefs != null;
   Future<void> load() => loadForAccount(null);
@@ -464,12 +477,24 @@ class StudyAppController extends ChangeNotifier {
     }
   }
 
-  Future<void> recordAttempt(MockAttempt attempt) async {
-    if (!_canWrite) return;
+  Future<bool> recordAttempt(MockAttempt attempt) async {
+    if (!_canWrite) return false;
+    if (attempt.attemptId != null &&
+        _attempts.any((a) => a.attemptId == attempt.attemptId)) return false;
     _attempts.insert(0, attempt);
     final write = _prefs!.setString(_key(_attemptsKey),
       jsonEncode(_attempts.map((a) => a.toJson()).toList()),
     );
+    notifyListeners();
+    return write;
+  }
+
+  Future<void> addPracticeMistakes(Iterable<String> ids) async {
+    if (!_canWrite) return;
+    final before = _mistakeQuestionIds.length;
+    _mistakeQuestionIds.addAll(ids);
+    if (before == _mistakeQuestionIds.length) return;
+    final write = _prefs!.setStringList(_key(_mistakesKey), _mistakeQuestionIds.toList());
     notifyListeners();
     await write;
   }

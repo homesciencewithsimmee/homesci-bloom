@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:math';
+import 'mock_exam_logic.dart';
+import 'pilot_backend.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
@@ -1104,71 +1107,198 @@ class PracticeMockTab extends StatefulWidget {
 }
 
 class _PracticeMockTabState extends State<PracticeMockTab>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   bool _started = false;
   bool _submitted = false;
+  bool _confirming = false;
   int _idx = 0;
   final Map<int, int> _answers = {};
+  final Set<int> _flagged = {};
   Timer? _timer;
-  final ValueNotifier<int> _secondsLeft = ValueNotifier<int>(180);
+  final Stopwatch _clock = Stopwatch();
+  DateTime? _deadline;
+  final ValueNotifier<int> _secondsLeft = ValueNotifier<int>(0);
+  List<QuizQuestion> _snapshot = const [];
+  String? _owner, _attemptId;
+  int _ownerGeneration = -1;
+  StudyAppController? _study;
+  PracticeResult? _result;
+  bool _timedOut = false;
+  String _saveStatus = '';
   bool? _localHi;
+
+  List<QuizQuestion> get _questions => _started ? _snapshot :
+    widget.questions.where((q) => q.options.length >= 2 &&
+      q.correctIndex >= 0 && q.correctIndex < q.options.length).toList();
+
+  bool get _sameAccount => _owner != null && PilotBackend.email == _owner &&
+    _study?.accountGeneration == _ownerGeneration && _study?.canRecordPractice == true;
 
   @override
   bool get wantKeepAlive => true;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _tick();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _clock.stop();
     _secondsLeft.dispose();
     super.dispose();
   }
 
   void _start() {
-    _secondsLeft.value = widget.questions.length * 60;
+    if (_started && !_submitted) return;
+    final app = AppScope.of(context);
+    final owner = PilotBackend.email;
+    final questions = widget.questions.where((q) => q.options.length >= 2 &&
+      q.correctIndex >= 0 && q.correctIndex < q.options.length).toList();
+    if (owner == null || !app.canRecordPractice || questions.isEmpty) return;
+    final random = Random.secure();
+    _timer?.cancel();
+    _clock..reset()..start();
+    _deadline = DateTime.now().add(Duration(seconds: questions.length * 60));
+    _secondsLeft.value = questions.length * 60;
     setState(() {
+      _study = app;
+      _owner = owner;
+      _ownerGeneration = app.accountGeneration;
+      _attemptId = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      _snapshot = List<QuizQuestion>.unmodifiable(questions);
       _started = true;
       _submitted = false;
+      _confirming = false;
+      _timedOut = false;
+      _result = null;
+      _saveStatus = '';
       _idx = 0;
       _answers.clear();
+      _flagged.clear();
     });
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_secondsLeft.value <= 1) {
-        _submit();
-      } else {
-        _secondsLeft.value = _secondsLeft.value - 1;
-      }
-    });
+    _timer = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
   }
 
-  void _submit() {
+  int _remaining() {
+    final duration = _snapshot.length * 60;
+    final wallElapsed = duration * 1000 - _deadline!.difference(DateTime.now()).inMilliseconds;
+    return remainingPracticeSeconds(duration, max(wallElapsed, _clock.elapsedMilliseconds));
+  }
+
+  void _tick() {
+    if (!mounted || !_started || _submitted) return;
+    if (!_sameAccount) {
+      _timer?.cancel();
+      _clock.stop();
+      setState(() => _submitted = true);
+      return;
+    }
+    final remaining = _remaining();
+    if (_secondsLeft.value != remaining) _secondsLeft.value = remaining;
+    if (remaining == 0) _submit(timedOut: true);
+  }
+
+  bool _canEdit() {
+    _tick();
+    return mounted && _started && !_submitted && _sameAccount;
+  }
+
+  Future<void> _confirmSubmit() async {
+    if (_confirming || !_canEdit()) return;
+    _confirming = true;
+    final attempt = _attemptId;
+    final hi = _localHi ?? SessionScope.of(context).isHindi;
+    final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(hi ? 'टेस्ट सबमिट करें?' : 'Submit practice test?'),
+      content: Text(hi ? 'अनुत्तरित: ${_snapshot.length - _answers.length}' :
+        '${_snapshot.length - _answers.length} unanswered. Submit now? The timer continues until submission.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(hi ? 'वापस' : 'Continue test')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(hi ? 'सबमिट' : 'Submit'))],
+    ));
+    if (!mounted || attempt != _attemptId) return;
+    _confirming = false;
+    if (yes == true && _canEdit()) _submit();
+  }
+
+  void _submit({bool timedOut = false}) {
+    if (!mounted || !_started || _submitted || !_sameAccount) return;
+    final remaining = _remaining();
+    final expired = timedOut || remaining == 0;
+    final result = scorePractice(_snapshot.map((q) => q.correctIndex).toList(), _answers);
+    final duration = _snapshot.length * 60;
+    final elapsed = expired ? duration : (duration - remaining).clamp(0, duration).toInt();
     _timer?.cancel();
-    final app = AppScope.of(context);
-    int correct = 0;
-    for (int i = 0; i < widget.questions.length; i++) {
-      final q = widget.questions[i];
-      if (_answers[i] == q.correctIndex) {
-        correct++;
-      } else {
-        app.addMistake(q.id);
+    _clock.stop();
+    _secondsLeft.value = expired ? 0 : remaining;
+    final app = _study!;
+    final owner = _owner!;
+    final attemptId = _attemptId!;
+    final generation = _ownerGeneration;
+    final session = SessionScope.of(context);
+    final url = ConfigScope.of(context).doubtApiUrl;
+    final name = session.displayName;
+    final attempt = MockAttempt(attemptId: attemptId, title: widget.title,
+      unitNumber: widget.unitNumber, correct: result.correct, total: result.total,
+      incorrect: result.incorrect, skipped: result.skipped, secondsTaken: elapsed,
+      dateIso: DateTime.now().toIso8601String().substring(0, 10));
+    final mistakes = <String>[
+      for (int i = 0; i < _snapshot.length; i++)
+        if (_answers.containsKey(i) && _answers[i] != _snapshot[i].correctIndex) _snapshot[i].id,
+    ];
+    // Freeze before any callbacks, persistence or network work.
+    setState(() {
+      _submitted = true;
+      _timedOut = expired;
+      _result = result;
+      _saveStatus = 'saving';
+    });
+    if (result.correct / result.total >= 0.6) widget.onHighScore?.call();
+    _saveAttempt(app, owner, generation, attemptId, attempt, mistakes, url, name, result);
+  }
+
+  Future<void> _saveAttempt(StudyAppController app, String owner, int generation,
+      String attemptId, MockAttempt attempt, List<String> mistakes,
+      String url, String name, PracticeResult result) async {
+    bool sameOwner() => PilotBackend.email == owner &&
+      app.accountGeneration == generation && app.canRecordPractice;
+    bool saved = false;
+    try {
+      if (sameOwner()) {
+        final write = app.recordAttempt(attempt);
+        final mistakeWrite = app.addPracticeMistakes(mistakes);
+        saved = await write;
+        await mistakeWrite;
       }
+    } catch (_) {}
+    Map<String, dynamic>? response;
+    if (sameOwner()) {
+      response = await GrowthApi.submitMockScore(url: url, email: owner, name: name,
+        testTitle: attempt.title, attemptId: attemptId,
+        score: result.marks, total: result.maxMarks);
     }
-    final elapsed = (widget.questions.length * 60) - _secondsLeft.value;
-    app.recordAttempt(
-      MockAttempt(
-        title: widget.title,
-        unitNumber: widget.unitNumber,
-        correct: correct,
-        total: widget.questions.length,
-        secondsTaken: elapsed < 1 ? 1 : elapsed,
-        dateIso: DateTime.now().toIso8601String().substring(0, 10),
-      ),
-    );
-    if (widget.questions.isNotEmpty &&
-        (correct / widget.questions.length) >= 0.6) {
-      widget.onHighScore?.call();
+    if (!mounted || _attemptId != attemptId || !sameOwner()) return;
+    setState(() => _saveStatus = saved
+      ? (response == null ? 'local_only' : 'unverified')
+      : (response == null ? 'save_failed' : 'server_only'));
+  }
+
+  String _statusText(bool hi) {
+    switch (_saveStatus) {
+      case 'saving': return hi ? 'परिणाम सहेजा जा रहा है…' : 'Saving practice result…';
+      case 'unverified': return hi ? 'अभ्यास परिणाम सहेजा गया। रैंक सत्यापित नहीं है।' : 'Practice result saved. Server receipt is unverified for ranking.';
+      case 'local_only': return hi ? 'स्थानीय परिणाम सहेजा गया। सर्वर की पुष्टि नहीं मिली।' : 'Saved on this device. Server submission not confirmed.';
+      case 'server_only': return hi ? 'स्थानीय इतिहास की पुष्टि नहीं मिली।' : 'Server received practice score; local history save not confirmed.';
+      default: return hi ? 'इतिहास सहेजने की पुष्टि नहीं मिली।' : 'History save not confirmed.';
     }
-    setState(() => _submitted = true);
   }
 
   String _fmt(int s) =>
@@ -1179,7 +1309,10 @@ class _PracticeMockTabState extends State<PracticeMockTab>
     super.build(context);
     final hi = _localHi ?? SessionScope.of(context).isHindi;
 
-    if (widget.questions.isEmpty) {
+    if (_started && !_sameAccount) {
+      return Center(child: Text(hi ? 'खाता बदल गया। टेस्ट फिर खोलें।' : 'Account changed. Reopen this test.'));
+    }
+    if (_questions.isEmpty) {
       return Center(
         child: Text(hi ? 'मॉक प्रश्न जल्द आ रहे हैं!' : 'Mock questions coming soon!'),
       );
@@ -1226,10 +1359,12 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                         const SizedBox(height: 6),
                         Text(
                           hi
-                              ? '${widget.questions.length} प्रश्न • ${widget.questions.length * 2} अंक'
-                              : '${widget.questions.length} Questions • ${widget.questions.length * 2} Marks',
+                              ? '${_questions.length} प्रश्न • ${_questions.length * 2} अंक'
+                              : '${_questions.length} Questions • ${_questions.length * 2} Marks',
                           style: TextStyle(color: Colors.grey.shade600),
                         ),
+                        const SizedBox(height: 8),
+                        Text(hi ? 'समय: ${_questions.length} मिनट • सही +2, गलत या छोड़ा 0' : '${_questions.length} minutes • +2 correct, 0 wrong or skipped. Local practice.'),
                         const SizedBox(height: 18),
                         SizedBox(
                           width: double.infinity,
@@ -1257,11 +1392,9 @@ class _PracticeMockTabState extends State<PracticeMockTab>
     }
 
     if (_submitted) {
-      int correct = 0;
-      for (int i = 0; i < widget.questions.length; i++) {
-        if (_answers[i] == widget.questions[i].correctIndex) correct++;
-      }
-      final pct = ((correct / widget.questions.length) * 100).round();
+      final result = _result!;
+      final correct = result.correct;
+      final pct = result.percent;
 
       return Column(
         children: [
@@ -1287,7 +1420,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                   child: Column(
                     children: [
                       Text(
-                        '${correct * 2} / ${widget.questions.length * 2} ${hi ? "अंक" : "Marks"}',
+                        '${correct * 2} / ${_questions.length * 2} ${hi ? "अंक" : "Marks"}',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 28,
@@ -1295,22 +1428,28 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                         ),
                       ),
                       Text(
-                        '$correct / ${widget.questions.length} ($pct%)',
+                        '$correct / ${_questions.length} ($pct%)',
                         style: const TextStyle(color: Colors.white70),
                       ),
+                      const SizedBox(height: 8),
+                      Text(hi ? 'सही: $correct • गलत: ${result.incorrect} • छोड़े: ${result.skipped}' : 'Correct: $correct • Incorrect: ${result.incorrect} • Skipped: ${result.skipped}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+                      Text(_timedOut ? (hi ? 'समय समाप्त — स्वतः सबमिट' : 'Time expired — auto submitted') : (hi ? 'टेस्ट सबमिट हुआ' : 'Test submitted'), style: const TextStyle(color: Colors.white70)),
+                      Text(_statusText(hi), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
                       const SizedBox(height: 10),
                       ElevatedButton.icon(
                         onPressed: _start,
                         icon: const Icon(Icons.refresh_rounded),
                         label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),
                       ),
+                      Wrap(spacing: 8, alignment: WrapAlignment.center, children: [ShareMockScoreButton(testTitle: widget.title, correct: correct, total: result.total, isHindi: hi), OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Colors.white), onPressed: () => Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())), icon: const Icon(Icons.emoji_events_rounded), label: Text(hi ? 'लीडरबोर्ड' : 'Leaderboard'))]),
                     ],
                   ),
                 ),
                 const SizedBox(height: 14),
-                ...List.generate(widget.questions.length, (i) {
-                  final q = widget.questions[i];
+                ...List.generate(_questions.length, (i) {
+                  final q = _questions[i];
                   final opts = q.optionsFor(hi);
+                  final skipped = !_answers.containsKey(i);
                   final ok = _answers[i] == q.correctIndex;
                   return Card(
                     margin: const EdgeInsets.only(bottom: 10),
@@ -1322,13 +1461,13 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                           Row(
                             children: [
                               Icon(
-                                ok ? Icons.check_circle : Icons.cancel,
-                                color: ok ? Colors.green : Colors.red,
+                                skipped ? Icons.remove_circle_outline : (ok ? Icons.check_circle : Icons.cancel),
+                                color: skipped ? Colors.grey : (ok ? Colors.green : Colors.red),
                                 size: 19,
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                'Q${i + 1}',
+                                'Q${i + 1} • ${skipped ? (hi ? "छोड़ा" : "Skipped") : ok ? (hi ? "सही" : "Correct") : (hi ? "गलत" : "Incorrect")}',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -1349,6 +1488,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                               fontWeight: FontWeight.bold,
                             ),
                           ),
+                          if (!skipped) Text('${hi ? "आपका उत्तर" : "Your answer"}: ${opts[_answers[i]!]}'),
                           Text(
                             q.explanationFor(hi),
                             style: TextStyle(
@@ -1368,7 +1508,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
       );
     }
 
-    final q = widget.questions[_idx];
+    final q = _questions[_idx];
     final opts = q.optionsFor(hi);
     final chosen = _answers[_idx];
 
@@ -1383,7 +1523,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
           trailing: ValueListenableBuilder<int>(
             valueListenable: _secondsLeft,
             builder: (_, sec, __) => Text(
-              'Q${_idx + 1}/${widget.questions.length}  ⏱ ${_fmt(sec)}',
+              'Q${_idx + 1}/${_questions.length}  ⏱ ${_fmt(sec)}',
               style: TextStyle(
                 color: widget.accentColor,
                 fontWeight: FontWeight.bold,
@@ -1396,6 +1536,12 @@ class _PracticeMockTabState extends State<PracticeMockTab>
           child: ListView(
             padding: const EdgeInsets.all(15),
             children: [
+              Wrap(spacing: 6, children: [
+                TextButton.icon(onPressed: () { if (_canEdit()) showNtaQuestionPalette(context: context, total: _questions.length, currentIndex: _idx, answers: _answers, flagged: _flagged, accentColor: widget.accentColor, isHindi: hi, onJumpTo: (i) { if (_canEdit()) setState(() => _idx = i); }); }, icon: const Icon(Icons.grid_view_rounded), label: Text(hi ? 'प्रश्न' : 'Questions')),
+                TextButton.icon(onPressed: () { if (_canEdit()) setState(() { if (!_flagged.add(_idx)) _flagged.remove(_idx); }); }, icon: Icon(_flagged.contains(_idx) ? Icons.flag : Icons.outlined_flag), label: Text(hi ? 'रिव्यू' : 'Review')),
+                TextButton(onPressed: chosen == null ? null : () { if (_canEdit()) setState(() => _answers.remove(_idx)); }, child: Text(hi ? 'उत्तर हटाएं' : 'Clear answer')),
+              ]),
+              Text('${_answers.length}/${_questions.length} ${hi ? "उत्तर दिए" : "answered"}'),
               NtaQuestionHeader(q: q, accentColor: widget.accentColor, isHi: hi),
               const SizedBox(height: 14),
               ...List.generate(opts.length, (optIdx) {
@@ -1403,7 +1549,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: BloomScaleTap(
-                    onTap: () => setState(() => _answers[_idx] = optIdx),
+                    onTap: () { if (_canEdit()) setState(() => _answers[_idx] = optIdx); },
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -1452,15 +1598,15 @@ class _PracticeMockTabState extends State<PracticeMockTab>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               OutlinedButton(
-                onPressed: _idx > 0 ? () => setState(() => _idx--) : null,
+                onPressed: _idx > 0 ? () { if (_canEdit()) setState(() => _idx--); } : null,
                 child: Text(hi ? 'पिछला' : 'Previous'),
               ),
-              if (_idx < widget.questions.length - 1)
+              if (_idx < _questions.length - 1)
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: widget.accentColor,
                   ),
-                  onPressed: () => setState(() => _idx++),
+                  onPressed: () { if (_canEdit()) setState(() => _idx++); },
                   child: Text(hi ? 'अगला' : 'Save & Next'),
                 )
               else
@@ -1468,7 +1614,7 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF2E7D32),
                   ),
-                  onPressed: _submit,
+                  onPressed: _confirmSubmit,
                   child: Text(hi ? 'सबमिट करें' : 'Submit'),
                 ),
             ],
