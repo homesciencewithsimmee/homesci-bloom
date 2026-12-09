@@ -573,7 +573,6 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
   final List<_HeartBurst> _bursts = [];
   late final Ticker _ticker;
   Timer? _spawnTimer;
-  Timer? _initialSpawnTimer;
   Duration _lastElapsed = Duration.zero;
   double _areaW = 360;
   double _areaH = 520;
@@ -598,22 +597,17 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
 
   void _activate() {
     _deactivate();
-    _initialSpawnTimer = Timer(const Duration(seconds: 2), () {
-      if (!mounted || !widget.active) return;
+    _spawnTimer = Timer.periodic(const Duration(minutes: 3), (_) {
+      if (!mounted || !widget.active || !TickerMode.of(context) ||
+          MediaQuery.disableAnimationsOf(context)) return;
+      if (_buddies.length >= 4) _buddies.removeAt(0);
       _spawnBuddy();
-      _spawnBuddy();
-    });
-    _spawnTimer = Timer.periodic(const Duration(minutes: 2), (_) {
-      if (mounted && widget.active && _buddies.length < 4) {
-        _spawnBuddy();
-      }
     });
     _lastElapsed = Duration.zero;
     if (!_ticker.isActive) _ticker.start();
   }
 
   void _deactivate() {
-    _initialSpawnTimer?.cancel();
     _spawnTimer?.cancel();
     if (_ticker.isActive) _ticker.stop();
     _buddies.clear();
@@ -681,7 +675,7 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
     setState(() {});
   }
 
-  void _popIntoPinkHearts(_BouncingBuddy buddy) {
+  void _popIntoColorfulHearts(_BouncingBuddy buddy) {
     if (!mounted || !_buddies.contains(buddy)) return;
     HapticFeedback.lightImpact();
     setState(() {
@@ -719,7 +713,7 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
                 height: 44,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => _popIntoPinkHearts(buddy),
+                  onTap: () => _popIntoColorfulHearts(buddy),
                   child: Center(
                     child: Text(buddy.emoji, style: const TextStyle(fontSize: 28)),
                   ),
@@ -736,7 +730,10 @@ class _CuteStudyBuddyOverlayState extends State<CuteStudyBuddyOverlay>
                   child: IgnorePointer(
                     child: Opacity(
                       opacity: (1 - burst.age / 0.85).clamp(0.0, 1.0).toDouble(),
-                      child: const Text('💗', style: TextStyle(fontSize: 20)),
+                      child: Text(
+                        const ['💗', '💛', '💚', '💙', '💜', '🧡', '❤️'][i],
+                        style: const TextStyle(fontSize: 20),
+                      ),
                     ),
                   ),
                 ),

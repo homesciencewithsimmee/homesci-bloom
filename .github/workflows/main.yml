@@ -62,7 +62,6 @@ jobs:
           cp /tmp/my_code/pubspec.yaml ./
           sed -i 's/10-Unit/13-Unit/g' lib/auth_and_batch_screens.dart
           sed -i 's/autoPlay: false/autoPlay: true/g' lib/lecture_screen.dart
-          sed -i 's/Duration(minutes: 2)/Duration(minutes: 3)/g' lib/app_strings_and_notifications.dart
 
           python3 - << 'PYEOF'
           import re
@@ -138,7 +137,7 @@ jobs:
         run: |
           flutter pub get
           dart test/practice_logic_check.dart
-          flutter test test/practice_layout_test.dart
+          flutter test test/practice_layout_test.dart test/study_buddy_test.dart
           flutter build apk --release --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk
 

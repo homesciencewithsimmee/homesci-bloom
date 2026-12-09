@@ -98,6 +98,11 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
     setState(() => _isFullScreenStudy = !_isFullScreenStudy);
   }
 
+  void _returnToNotes(TabController tabs) {
+    if (_isFullScreenStudy) setState(() => _isFullScreenStudy = false);
+    if (tabs.index != 0) tabs.animateTo(0);
+  }
+
   void _openAskDoubtSheet(bool hi) {
     final doubtCtrl = TextEditingController();
     final topicTag =
@@ -235,12 +240,29 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
 
     return DefaultTabController(
       length: 3,
-      child: Stack(
+      child: Builder(builder: (context) {
+        final tabs = DefaultTabController.of(context);
+        return AnimatedBuilder(animation: tabs, builder: (context, _) {
+          final inMock = tabs.index == 2;
+          final exitToNotes = tabs.index != 0 || _isFullScreenStudy;
+          return PopScope(
+            canPop: !exitToNotes,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && exitToNotes) _returnToNotes(tabs);
+            },
+            child: Stack(
         children: [
           Scaffold(
             appBar: AppBar(
               backgroundColor: widget.unit.color,
               foregroundColor: Colors.white,
+              leading: BackButton(onPressed: () {
+                if (exitToNotes) {
+                  _returnToNotes(tabs);
+                } else {
+                  Navigator.maybePop(context);
+                }
+              }),
               toolbarHeight: _isFullScreenStudy ? 48 : kToolbarHeight,
               title: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -265,15 +287,11 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
               ),
               actions: [
                 IconButton(
-                  tooltip: _isFullScreenStudy
-                      ? AppStrings.t('exit_full', hi)
-                      : AppStrings.t('full_screen', hi),
-                  icon: Icon(
-                    _isFullScreenStudy
-                        ? Icons.fullscreen_exit_rounded
-                        : Icons.fullscreen_rounded,
-                  ),
-                  onPressed: _toggleFullScreenStudy,
+                  tooltip: inMock ? (hi ? 'नोट्स पर लौटें' : 'Return to Notes') :
+                      (_isFullScreenStudy ? AppStrings.t('exit_full', hi) : AppStrings.t('full_screen', hi)),
+                  icon: Icon(inMock || _isFullScreenStudy
+                    ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded),
+                  onPressed: inMock ? () => _returnToNotes(tabs) : _toggleFullScreenStudy,
                 ),
                 IconButton(
                   icon: Icon(
@@ -431,8 +449,9 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                                     title:
                                         '${widget.subTopic.code} Practice Mock',
                                     unitNumber: widget.unit.unitNumber,
-                                    isFullScreen: _isFullScreenStudy,
-                                    onToggleFullScreen: _toggleFullScreenStudy,
+                                    isFullScreen: true,
+                                    onToggleFullScreen: () => _returnToNotes(tabs),
+                                    onReturnToNotes: () => _returnToNotes(tabs),
                                     onHighScore: () =>
                                         setState(() => _celebrate = true),
                                   ),
@@ -443,8 +462,8 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                                 child: Builder(builder: (context) {
                                   final tabs = DefaultTabController.of(context);
                                   return AnimatedBuilder(animation: tabs, builder: (_, __) =>
-                                    IgnorePointer(child: CuteStudyBuddyOverlay(
-                                      active: tabs.index != 2 && ConfigScope.of(context).showBouncingEmojis)));
+                                    CuteStudyBuddyOverlay(
+                                      active: tabs.index == 0 && ConfigScope.of(context).showBouncingEmojis));
                                 }),
                               ),
                             ],
@@ -508,6 +527,9 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
             ),
         ],
       ),
+          );
+        });
+      }),
     );
   }
 }
@@ -1076,6 +1098,7 @@ class PracticeMockTab extends StatefulWidget {
   final bool? isFullScreen;
   final VoidCallback? onToggleFullScreen;
   final VoidCallback? onHighScore;
+  final VoidCallback? onReturnToNotes;
 
   const PracticeMockTab({
     super.key,
@@ -1086,6 +1109,7 @@ class PracticeMockTab extends StatefulWidget {
     this.isFullScreen,
     this.onToggleFullScreen,
     this.onHighScore,
+    this.onReturnToNotes,
   });
 
   @override
@@ -1429,6 +1453,13 @@ class _PracticeMockTabState extends State<PracticeMockTab>
                         icon: const Icon(Icons.refresh_rounded),
                         label: Text(hi ? 'पुनः प्रयास करें' : 'Try Again'),
                       ),
+                      if (widget.onReturnToNotes != null)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(foregroundColor: Colors.white),
+                          onPressed: widget.onReturnToNotes,
+                          icon: const Icon(Icons.arrow_back_rounded),
+                          label: Text(hi ? 'नोट्स पर लौटें' : 'Return to Notes'),
+                        ),
                       Wrap(spacing: 8, alignment: WrapAlignment.center, children: [ShareMockScoreButton(testTitle: widget.title, correct: correct, total: result.total, isHindi: hi), OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Colors.white), onPressed: () => Navigator.push(context, FloralPageRoute(page: const LeaderboardScreen())), icon: const Icon(Icons.emoji_events_rounded), label: Text(hi ? 'लीडरबोर्ड' : 'Leaderboard'))]),
                     ],
                   ),
