@@ -56,7 +56,7 @@ class AppStrings {
     'cutoffs_sub': 'Last 5 Years Official Category-Wise Marks (JRF & AP)',
     'sign_out': 'Sign Out',
     'switch_batch': 'Switch Batch',
-    'sync_now': 'Sync Latest Content',
+    'sync_now': 'Refresh Study Material',
     'blueprint': 'NTA Blueprint & Disclaimer',
     'grand_mock': 'Full Paper 2 Grand Mock',
   };
@@ -99,7 +99,7 @@ class AppStrings {
     'cutoffs_sub': 'पिछले 5 वर्षों के श्रेणी-वार अंक (JRF व असिस्टेंट प्रोफेसर)',
     'sign_out': 'साइन आउट',
     'switch_batch': 'बैच बदलें',
-    'sync_now': 'नया कंटेंट सिंक करें',
+    'sync_now': 'अध्ययन सामग्री अपडेट करें',
     'blueprint': 'NTA परीक्षा पैटर्न और अस्वीकरण',
     'grand_mock': 'पूर्ण पेपर 2 ग्रैंड मॉक',
   };

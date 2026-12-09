@@ -46,12 +46,12 @@ class _RankedExamScreenState extends State<RankedExamScreen> with WidgetsBinding
   String _message(dynamic code) {
     switch (code) {
       case 'UNKNOWN_ACTION':
-      case 'RANKED_NOT_CONFIGURED': return 'Ranked exams are not configured on the server yet.';
-      case 'TIME_EXPIRED': return 'The server deadline has passed. This attempt cannot be ranked.';
+      case 'RANKED_NOT_CONFIGURED': return 'Ranked exams are not available yet.';
+      case 'TIME_EXPIRED': return 'Time is up. This attempt cannot be ranked.';
       case 'EXAM_CHANGED': return 'The exam has changed. Refresh to see the current exam.';
       case 'ALREADY_SUBMITTED': return 'You already submitted this exam. Refresh to see your rank.';
-      case 'BUSY_RETRY': return 'The server is busy. Please retry.';
-      default: return 'The server could not confirm this request. Please retry.';
+      case 'BUSY_RETRY': return 'The service is busy. Please try again.';
+      default: return 'We couldn’t complete your request. Please try again.';
     }
   }
 
@@ -155,7 +155,7 @@ class _RankedExamScreenState extends State<RankedExamScreen> with WidgetsBinding
     if (_busy) return;
     final yes = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:const Text('Leave ranked exam?'),
-      content:const Text('The server timer keeps running. Unsubmitted answers will be lost. You can resume only before the deadline.'),
+      content:const Text('The timer will keep running. Unsaved answers will be lost. You can return before time runs out.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Continue exam')),
         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Leave'))]));
     if (!mounted || yes!=true || _busy) return;
@@ -224,7 +224,7 @@ class _RankedExamScreenState extends State<RankedExamScreen> with WidgetsBinding
     final status = info?['myStatus'];
     return ListView(padding:const EdgeInsets.all(18),children:[
       if (_busy) const LinearProgressIndicator(),
-      const Text('Server-scored leaderboard',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
+      const Text('Ranked Mock Leaderboard',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
       const SizedBox(height:8),
       const Text('Practice attempts do not determine ranks. Everyone in a ranked exam receives the same question set. One submission per exam; +2 correct, 0 incorrect or skipped.'),
       if (_error.isNotEmpty) Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(_error)),

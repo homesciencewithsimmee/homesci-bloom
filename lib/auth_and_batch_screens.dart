@@ -523,11 +523,9 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
       final account = await PilotBackend.signIn();
       if (!mounted) return;
       await SessionScope.of(context).loginWithGoogleAccount(account.email, account.displayName);
-    } on PilotSessionException catch (e) {
+    } on PilotSessionException {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(e.code == 'SESSION_BACKEND_SETUP_REQUIRED'
-          ? 'Session backend update is required before signing in.'
-          : 'Could not create your secure session. Please retry.')));
+        content: const Text('Could not sign you in. Please try again. If the problem continues, contact support.')));
     } on GoogleSignInException catch (e) {
       if (mounted && e.code != GoogleSignInExceptionCode.canceled) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -603,26 +601,7 @@ class _GoogleLoginScreenState extends State<GoogleLoginScreen>
                 ),
                 const Spacer(flex: 2),
                 if (_connecting)
-                  const Column(
-                    children: [
-                      SizedBox(
-                        width: 34,
-                        height: 34,
-                        child: CircularProgressIndicator(
-                          color: Color(0xFFC2185B),
-                          strokeWidth: 3,
-                        ),
-                      ),
-                      SizedBox(height: 12),
-                      Text(
-                        'Opening Google Account Picker... 🌸',
-                        style: TextStyle(
-                          color: Color(0xFF880E4F),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  )
+                  const BloomLoadingIndicator(label: 'Signing you in…')
                 else
                   BloomScaleTap(
                     onTap: _signInWithNativeGooglePicker,

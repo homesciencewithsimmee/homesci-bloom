@@ -310,7 +310,7 @@ class _SpecialTestSeriesStoreScreenState
     final email = ses.userGmail;
     if (email == null) return;
     final ok = await BillingScope.of(context).refreshEntitlements(email:email,name:ses.displayName,batch:ses.selectedBatchTitle??'');
-    if (mounted && showMessage) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Access refreshed from the server.':'Access could not be verified. Please retry.')));
+    if (mounted && showMessage) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Your access is up to date.':'Access could not be verified. Please retry.')));
   }
 
   @override
@@ -378,8 +378,8 @@ class _SpecialTestSeriesStoreScreenState
                     ),
                   ),
                   const SizedBox(height: 14),
-                  const Text('STAGING TEST • No real payments', style: TextStyle(fontWeight:FontWeight.bold)),
-                  OutlinedButton.icon(onPressed: _refreshAccess, icon: const Icon(Icons.refresh), label: const Text('Refresh test access')),
+                  const Text('Test mode • No real payments', style: TextStyle(fontWeight:FontWeight.bold)),
+                  OutlinedButton.icon(onPressed: _refreshAccess, icon: const Icon(Icons.refresh), label: const Text('Refresh access')),
                   ...billing.packs.asMap().entries.map((entry) {
                     final pack = entry.value;
                     final unlocked = billing.isPackUnlocked(pack.productId);
@@ -509,7 +509,7 @@ class _SpecialTestSeriesStoreScreenState
               const StagingOrdersTab(teacher:false),
 
               // TAB 3: CUSTOMER PAYMENT HELP
-              const Center(child: Padding(padding:EdgeInsets.all(24),child:Text('This is a staging build. Do not pay or enter bank transaction details. Test order approval is not bank verification.'))),
+              const Center(child: Padding(padding:EdgeInsets.all(24),child:Text('Payments are disabled in this test app. Do not send money or enter bank transaction details.'))),
             ],
           ),
         ),

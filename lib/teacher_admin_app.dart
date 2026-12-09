@@ -15,6 +15,7 @@ import 'ai_doubt_service.dart';
 import 'growth_and_leaderboard.dart';
 import 'pilot_backend.dart';
 import 'staging_orders.dart';
+import 'animations.dart';
 
 const _owner = 'homesciencewithsimmee';
 const _repo = 'homesci-bloom';
@@ -56,7 +57,7 @@ class _TeacherLoginGateState extends State<_TeacherLoginGate> {
   void initState() {
     super.initState();
     PilotBackend.onSessionInvalidated = () {
-      if (mounted) setState(() { _allowed = false; _error = 'Your session expired. Sign in again.'; });
+      if (mounted) setState(() { _allowed = false; _error = 'Please sign in again to continue.'; });
     };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) { _busy = false; _login(restore: true); }
@@ -84,7 +85,7 @@ class _TeacherLoginGateState extends State<_TeacherLoginGate> {
       setState(() => _allowed = true);
     } on PilotSessionException catch (e) {
       if (mounted) setState(() => _error = e.code == 'SESSION_BACKEND_SETUP_REQUIRED'
-        ? 'Session backend update required.' : 'Could not verify your session. Retry.');
+        ? 'Sign-in is temporarily unavailable. Please contact support.' : 'Could not open your dashboard. Please try again.');
     } catch (_) {
       if (mounted) setState(() => _error = 'Could not verify teacher access. Retry or choose your authorized account.');
     } finally {
@@ -96,29 +97,27 @@ class _TeacherLoginGateState extends State<_TeacherLoginGate> {
     if (_allowed) return TeacherAdminHome(onSignOut: () async {
       setState(() { _allowed = false; _busy = true; });
       try { await PilotBackend.signOut(); }
-      catch (_) { if (mounted) setState(() => _error = 'Local sign-out could not be completed. Retry.'); }
+      catch (_) { if (mounted) setState(() => _error = 'Could not sign out. Please try again.'); }
       finally { if (mounted) setState(() => _busy = false); }
     });
-    if (_busy) return const Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
-      CircularProgressIndicator(),SizedBox(height:16),Text('Checking teacher session…')
-    ])));
+    if (_busy) return const BloomLoadingScreen(teacher: true);
     return Scaffold(
       appBar: AppBar(title: const Text('Simmee Teacher • Test')),
       body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('Teacher access requires a verified Google account.'),
+          const Text('Sign in with your authorized teacher account.'),
           const SizedBox(height: 16),
           if (_error != null) Text(_error!),
           FilledButton(onPressed: _busy ? null : () => _login(restore: true),
-            child: Text(_busy ? 'Checking access…' : 'Restore teacher session')),
-          TextButton(onPressed: _busy ? null : () => _login(), child: const Text('Sign in or choose Google account')),
+            child: const Text('Try again')),
+          TextButton(onPressed: _busy ? null : () => _login(), child: const Text('Continue with Google')),
           TextButton(onPressed: _busy ? null : () async {
             setState(() { _busy = true; _error = null; });
             try { await PilotBackend.signOut(); }
-            catch (_) { if (mounted) setState(() => _error = 'Local sign-out could not be completed. Retry.'); }
+            catch (_) { if (mounted) setState(() => _error = 'Could not sign out. Please try again.'); }
             finally { if (mounted) setState(() => _busy = false); }
-          }, child: const Text('Clear saved session')),
+          }, child: const Text('Sign out')),
         ],
       ))),
     );

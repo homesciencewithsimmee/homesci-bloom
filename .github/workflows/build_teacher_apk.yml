@@ -6,6 +6,8 @@ on:
     branches: [ main, repair/app-stability ]
     paths:
       - 'lib/teacher_admin_app.dart'
+      - 'lib/animations.dart'
+      - 'test/bloom_loading_test.dart'
       - 'lib/teacher_design_tabs.dart'
       - 'lib/mcq_bulk_parser.dart'
       - 'lib/teacher_content_studio.dart'
@@ -97,6 +99,9 @@ jobs:
             convert /tmp/my_code/raw_logo -resize 96x96! android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
             convert /tmp/my_code/raw_logo -resize 144x144! android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
             convert /tmp/my_code/raw_logo -resize 192x192! android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+            mkdir -p assets
+            convert /tmp/my_code/raw_logo -resize 512x512 assets/app_logo.png
+            grep -q "assets/app_logo.png" pubspec.yaml || printf '\n  assets:\n    - assets/app_logo.png\n' >> pubspec.yaml
           fi
 
           MANIFEST="android/app/src/main/AndroidManifest.xml"
@@ -116,7 +121,7 @@ jobs:
         run: |
           flutter pub get
           node test/persistent_session_check.js
-          flutter test test/bilingual_upload_test.dart
+          flutter test test/bilingual_upload_test.dart test/bloom_loading_test.dart
           flutter build apk --release --build-number=${{ github.run_number }} -t lib/teacher_admin_app.dart
           cp build/app/outputs/flutter-apk/app-release.apk Simmee-Teacher-Admin.apk
 

@@ -1311,10 +1311,10 @@ class _PracticeMockTabState extends State<PracticeMockTab>
   String _statusText(bool hi) {
     switch (_saveStatus) {
       case 'saving': return hi ? 'परिणाम सहेजा जा रहा है…' : 'Saving practice result…';
-      case 'unverified': return hi ? 'अभ्यास परिणाम सहेजा गया। रैंक सत्यापित नहीं है।' : 'Practice result saved. Server receipt is unverified for ranking.';
-      case 'local_only': return hi ? 'स्थानीय परिणाम सहेजा गया। सर्वर की पुष्टि नहीं मिली।' : 'Saved on this device. Server submission not confirmed.';
-      case 'server_only': return hi ? 'स्थानीय इतिहास की पुष्टि नहीं मिली।' : 'Server received practice score; local history save not confirmed.';
-      default: return hi ? 'इतिहास सहेजने की पुष्टि नहीं मिली।' : 'History save not confirmed.';
+      case 'unverified': return hi ? 'अभ्यास परिणाम सहेजा गया। अभ्यास टेस्ट रैंक में नहीं गिने जाते।' : 'Practice result saved. Practice tests do not count toward your rank.';
+      case 'local_only': return hi ? 'इस फोन पर परिणाम सहेजा गया। ऑनलाइन सबमिशन की पुष्टि नहीं हुई।' : 'Saved on this phone. Online submission not confirmed.';
+      case 'server_only': return hi ? 'स्कोर भेजा गया। अध्ययन इतिहास में सहेजने की पुष्टि नहीं हुई।' : 'Score submitted. Saving to your study history could not be confirmed.';
+      default: return hi ? 'इतिहास सहेजने की पुष्टि नहीं मिली।' : 'Could not confirm that your result was saved.';
     }
   }
 

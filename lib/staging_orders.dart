@@ -27,17 +27,13 @@ class _StagingOrderDialogState extends State<StagingOrderDialog> {
       });
       if (!mounted) return;
       if (result['ok']==true) {Navigator.pop(context,true);return;}
-      // Only display known public codes, never arbitrary server output or tokens.
-      const publicCodes = {
-        'INVALID_INPUT','INVALID_NUMBER','INVALID_PAYMENT_DETAILS','UNKNOWN_PRODUCT',
-        'PAYMENT_REFERENCE_ALREADY_USED','AUTH_FAILED','AUTH_UNAVAILABLE','FORBIDDEN',
-        'IDENTITY_MISMATCH','DAILY_LIMIT','BUSY_RETRY','SERVER_ERROR','CONFIG_REQUIRED',
-        'SHEET_HEADERS_MISMATCH','STUDENT_NOT_REGISTERED','UNKNOWN_ACTION',
-        'INVALID_REQUEST','RATE_LIMIT','AUTH_REQUIRED',
-      };
       final code = result['error'];
-      final reason = publicCodes.contains(code) ? ' ($code)' : ' (unrecognized error)';
-      setState(()=>_message='Order not confirmed$reason. Check My Orders before retrying.');
+      // Keep machine codes out of student-facing messages.
+      final reason = code == 'DAILY_LIMIT' ? 'Daily test order limit reached.'
+          : code == 'PAYMENT_REFERENCE_ALREADY_USED' ? 'This reference is already in use.'
+          : code == 'BUSY_RETRY' ? 'The service is busy.'
+          : 'Your test order could not be confirmed.';
+      setState(()=>_message='$reason Check My Orders before trying again.');
     } catch (_) {
       if (mounted) setState(()=>_message='Request not confirmed. Check My Orders before retrying.');
     } finally {if(mounted)setState(()=>_busy=false);}
@@ -48,8 +44,8 @@ class _StagingOrderDialogState extends State<StagingOrderDialog> {
     content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text(widget.title),Text('Simulated amount: INR ${widget.amount}'),
       const SizedBox(height:12),
-      const Text('No UPI payment will be made. This creates a simulated order in the staging database for teacher approval testing.'),
-      Text('Synthetic reference: $_reference'),if(_message!=null)Text(_message!),
+      const Text('This is a test order only. No money will be collected.'),
+      Text('Test reference: $_reference'),if(_message!=null)Text(_message!),
     ]),
     actions:[TextButton(onPressed:_busy?null:()=>Navigator.pop(context,false),child:const Text('Close')),
       FilledButton(onPressed:_busy?null:_submit,child:Text(_busy?'Submitting…':'Submit test order'))],
@@ -103,14 +99,14 @@ class _StagingOrdersTabState extends State<StagingOrdersTab> {
   }
   @override
   Widget build(BuildContext context)=>ListView(padding:const EdgeInsets.all(12),children:[
-    Row(children:[const Expanded(child:Text('Staging orders • NO REAL PAYMENTS',style:TextStyle(fontWeight:FontWeight.bold))),IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh))]),
+    Row(children:[const Expanded(child:Text('Test orders • No real payments',style:TextStyle(fontWeight:FontWeight.bold))),IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh))]),
     if(widget.teacher)const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Synthetic orders are not bank payments. For access testing, use Students → Test access. Never mark a synthetic reference as paid.')),
     if(_busy)const LinearProgressIndicator(),
     if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
     if(!_busy&&_error==null&&_orders.isEmpty)const Text('No test orders yet.'),
     for(final order in _orders)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('${order['productId']??''} • ${order['status']??''}',style:const TextStyle(fontWeight:FontWeight.bold)),
-      Text('Order: ${order['orderId']??''}'),
+      Text('${testPackName(order['productId'])} • ${testOrderStatus(order['status'])}',style:const TextStyle(fontWeight:FontWeight.bold)),
+      if(widget.teacher)Text('Order ID: ${order['orderId']??''}'),
       if(widget.teacher)Text('Student: ${order['email']??order['studentEmail']??''}'),
       Text('Simulated amount: INR ${order['amount']??order['amountInr']??''}'),
       Text('Reference: ${order['utr']??order['utrNumber']??''}'),
@@ -118,4 +114,22 @@ class _StagingOrdersTabState extends State<StagingOrdersTab> {
     ]))),
     if(_next!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:const Text('Load more')),
   ]);
+}
+
+
+String testPackName(Object? id) {
+  switch (id) {
+    case 'homesci_special_pyq_pdf': return '10-Year Solved PYQ Premium Pack';
+    case 'homesci_special_mock_series': return 'JRF Ranker Premium Mock Test Series';
+    case 'homesci_complete_jrf_combo': return 'Complete JRF Premium Combo Pack';
+    default: return 'Premium study pack';
+  }
+}
+String testOrderStatus(Object? status) {
+  switch (status) {
+    case 'submitted': return 'Submitted';
+    case 'rejected': return 'Rejected';
+    case 'unlocked': return 'Test access granted';
+    default: return 'Status unavailable';
+  }
 }

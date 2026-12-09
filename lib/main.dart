@@ -103,7 +103,7 @@ class HomeScienceWithSimmeeApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const FeminineSplashScreen(child: RootFlowGate()),
+      home: const RootFlowGate(),
     );
   }
 }
@@ -131,16 +131,14 @@ class _RootFlowGateState extends State<RootFlowGate> {
     String keyName;
 
     if (session.initializing) {
-      screen = const Scaffold(body: Center(child: Column(mainAxisSize:MainAxisSize.min,children:[
-        CircularProgressIndicator(),SizedBox(height:16),Text('Restoring your study session…')
-      ])));
+      screen = const BloomLoadingScreen();
       keyName = 'restoring';
     } else if (session.restoreFailed) {
       screen = Scaffold(body: Center(child: Padding(padding:const EdgeInsets.all(24),child:
         Column(mainAxisSize:MainAxisSize.min,children:[
-          const Text('Your session could not be checked. Connect to the internet and retry.'),
+          const Text('We couldn’t open your study space. Check your internet connection and try again.'),
           const SizedBox(height:12),
-          FilledButton(onPressed:session.load,child:const Text('Retry session')),
+          FilledButton(onPressed:session.load,child:const Text('Try again')),
           TextButton(onPressed:session.logout,child:const Text('Sign out')),
         ]))));
       keyName = 'restore-error';

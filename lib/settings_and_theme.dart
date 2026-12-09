@@ -106,11 +106,11 @@ class EnhancedSettingsScreen extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(hi ? 'इस खाते का स्थानीय डेटा हटाएं?' : 'Clear this account’s local data?'),
+        title: Text(hi ? 'इस खाते का स्थानीय डेटा हटाएं?' : 'Clear study data on this phone?'),
         content: Text(
           hi
               ? 'यह आपके फ़ोन से आपकी सभी पढ़ाई की प्रगति, मॉक स्कोर, सेव टॉपिक्स और लॉगिन डेटा को स्थायी रूप से हटा देगा।'
-              : 'Clears this account’s local study records and signs you out. Other accounts and server records are retained.',
+              : 'Removes this account’s study records from this phone and signs you out. Other accounts and online records are kept.',
         ),
         actions: [
           TextButton(
@@ -137,7 +137,7 @@ class EnhancedSettingsScreen extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            hi ? 'स्थानीय डेटा हटाया गया। सर्वर रिकॉर्ड सुरक्षित हैं।' : 'Local data cleared; server records retained.',
+            hi ? 'स्थानीय डेटा हटाया गया। सर्वर रिकॉर्ड सुरक्षित हैं।' : 'Study data cleared on this phone. Online records are kept.',
           ),
         ),
       );
@@ -327,7 +327,7 @@ class EnhancedSettingsScreen extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.delete_forever_rounded, color: Colors.red),
                     title: Text(
-                      hi ? 'मेरा स्थानीय डेटा हटाएं' : 'Clear My Local Data',
+                      hi ? 'मेरा स्थानीय डेटा हटाएं' : 'Clear Study Data on This Phone',
                       style: const TextStyle(
                         color: Colors.red,
                         fontWeight: FontWeight.w600,

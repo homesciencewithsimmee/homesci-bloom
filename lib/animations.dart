@@ -952,3 +952,113 @@ class FloralAnswerFeedback extends StatelessWidget {
     );
   }
 }
+
+
+/// A small, non-blocking floral loader. No network or authentication logic.
+class BloomLoadingIndicator extends StatefulWidget {
+  final String label;
+  const BloomLoadingIndicator({super.key, this.label = ''});
+  @override
+  State<BloomLoadingIndicator> createState() => _BloomLoadingIndicatorState();
+}
+class _BloomLoadingIndicatorState extends State<BloomLoadingIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this,
+      duration: const Duration(milliseconds: 1800));
+  }
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = 0;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+  @override
+  void dispose() { _controller.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: widget.label.isEmpty ? 'Loading' : widget.label,
+      liveRegion: true,
+      child: ExcludeSemantics(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        RepaintBoundary(child: AnimatedBuilder(animation: _controller,
+          builder: (_, __) => SizedBox(width: 82, height: 82,
+            child: CustomPaint(painter: _BloomLoaderPainter(_controller.value))))),
+        if (widget.label.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(widget.label, textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xFF7B1147),
+              fontSize: 15, fontWeight: FontWeight.w500)),
+        ],
+      ])),
+    );
+  }
+}
+class _BloomLoaderPainter extends CustomPainter {
+  final double phase;
+  const _BloomLoaderPainter(this.phase);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final paint = Paint()..isAntiAlias = true;
+    const colors = [Color(0xFFEC78A8), Color(0xFFE5A0C2), Color(0xFFC4A2E5),
+      Color(0xFFF2BD83), Color(0xFF91CFC1), Color(0xFFF49BB7)];
+    for (var i=0;i<6;i++) {
+      final angle = i*math.pi/3 - math.pi/2 + phase*2*math.pi;
+      final wave = (1+math.cos((phase-i/6)*2*math.pi))/2;
+      canvas.save();
+      canvas.translate(center.dx,center.dy);
+      canvas.rotate(angle);
+      paint.color = colors[i].withAlpha((150+105*wave).round());
+      canvas.drawOval(Rect.fromCenter(center: const Offset(25,0),
+        width: 24+4*wave,height: 13+3*wave),paint);
+      canvas.restore();
+    }
+    paint.color = const Color(0xFFB84A80);
+    canvas.drawCircle(center,5.5,paint);
+    paint.color = const Color(0xFFFFE0A0);
+    canvas.drawCircle(center-const Offset(1.5,1.5),2,paint);
+  }
+  @override
+  bool shouldRepaint(covariant _BloomLoaderPainter oldDelegate) => oldDelegate.phase != phase;
+}
+
+/// Shared branded startup surface for students and teachers.
+class BloomLoadingScreen extends StatelessWidget {
+  final bool teacher;
+  const BloomLoadingScreen({super.key, this.teacher = false});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Container(
+      width: double.infinity, height: double.infinity,
+      decoration: const BoxDecoration(gradient: LinearGradient(
+        begin: Alignment.topLeft, end: Alignment.bottomRight,
+        colors: [Color(0xFFFFEEF5),Color(0xFFF6EBFA),Color(0xFFFFF7FA)])),
+      child: SafeArea(child: Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 120,height: 120,padding: const EdgeInsets.all(4),
+            decoration: const BoxDecoration(shape: BoxShape.circle,
+              gradient: SweepGradient(colors: [Color(0xFFF48FB1),
+                Color(0xFFF1CB80),Color(0xFFC9A4E5),Color(0xFFF48FB1)])),
+            child: ClipOval(child: Image.asset('assets/app_logo.png',fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFFFFF7FA),
+                child: Icon(Icons.local_florist_rounded,color: Color(0xFFC2185B),size: 64))))),
+          const SizedBox(height: 24),
+          Text(teacher ? 'Simmee Teacher' : 'Home Science with Simmee',
+            textAlign: TextAlign.center,style: const TextStyle(
+              fontSize: 24,fontWeight: FontWeight.bold,color: Color(0xFF7B1147))),
+          const SizedBox(height: 28),
+          BloomLoadingIndicator(label: teacher ? 'Getting your dashboard ready…' : 'Preparing your study space…'),
+        ]),
+      ))),
+    ),
+  );
+}
