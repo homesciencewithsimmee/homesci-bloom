@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'content_validation.dart';
+import 'question_validation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:http/http.dart' as http;
@@ -189,6 +190,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   Map<String, dynamic> _curSub() => _subStore.putIfAbsent(_sub.id, () => {
         'id': _sub.id,
         'code': _sub.code,
+        'unitNumber': _unit.unitNumber,
         'title': _sub.title,
         'titleHi': _sub.titleHi ?? _sub.title,
         'description': _sub.description,
@@ -440,7 +442,11 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   }
 
   void _runBulkParse(String text) {
-    final parsed = McqBulkParser.parseBulkMcqs(
+    final rejected = <String>[];
+    List<Map<String,dynamic>> parsed;
+    try {
+    parsed = McqBulkParser.parseBulkMcqs(
+      rejected: rejected,
       rawText: text,
       topicId: _sub.id,
       isPyq: _bulkTarget == 'pyq',
@@ -448,6 +454,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
           ? 'UGC NET PYQ'
           : _bulkYear.text.trim(),
     );
+    } catch (_) { _msg('Invalid question document.'); setState(() => _previewParsed = []); return; }
     setState(() {
       _previewParsed = parsed;
       _previewTopic = _sub.id;
@@ -455,9 +462,8 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
       _previewYear = _bulkYear.text;
       _previewText = text;
     });
-    _msg(parsed.isEmpty
-        ? 'No MCQs detected — tap "Copy Sample" to check format!'
-        : '✅ Auto-detected ${parsed.length} MCQs! Tap Import All below.');
+    _msg('Accepted ${parsed.length}; rejected ${rejected.length}. Review rejected questions and source references.');
+    if (rejected.isNotEmpty) showDialog<void>(context: context, builder: (ctx) => AlertDialog(title: const Text('Rejected questions'), content: SingleChildScrollView(child: SelectableText(rejected.join('\n\n'))), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))]));
   }
 
   void _importParsedMcqs() {
@@ -589,7 +595,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
   Future<Map<String, dynamic>?> _editQuestion(Map<String, dynamic>? old, String prefix) async {
     final row = old ?? <String, dynamic>{};
     final fields = <String, TextEditingController>{
-      for (final key in ['question','questionHi','explanation','explanationHi','yearTag'])
+      for (final key in ['question','questionHi','explanation','explanationHi','yearTag','sourceReference'])
         key: TextEditingController(text: (row[key] ?? '').toString()),
     };
     final en = row['options'] as List? ?? [];
@@ -613,7 +619,7 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
             DropdownButtonFormField<int>(initialValue: correct, decoration: const InputDecoration(labelText: 'Correct option'),
               items: List.generate(4, (i) => DropdownMenuItem(value: i, child: Text('Option ${i+1}'))),
               onChanged: (v) => refresh(() => correct = v)),
-            for (final key in ['explanation','explanationHi','yearTag'])
+            for (final key in ['explanation','explanationHi','yearTag','sourceReference'])
               TextField(controller: fields[key], maxLines: key == 'yearTag' ? 1 : 3, decoration: InputDecoration(labelText: key)),
             if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
           ]))),
@@ -637,6 +643,8 @@ class _TeacherAdminHomeState extends State<TeacherAdminHome> {
               }
               if (translations.every((s) => s.isNotEmpty)) { next['optionsHi'] = translations; }
               else { next.remove('optionsHi'); }
+              try { validateQuestion(next); if (prefix.endsWith('_pyq') && !hasPyqSource(next)) throw const FormatException('Provide exam month/year and source reference.'); }
+              catch (e) { refresh(() => error = e.toString()); return; }
               Navigator.pop(ctx, next);
             }, child: const Text('Save')),
           ],

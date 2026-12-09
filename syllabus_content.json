@@ -4,7 +4,7 @@
     "secondaryHex": "#7E57C2",
     "bgHex": "#FDF7FA",
     "fontStyle": "default",
-    "fontScale": 1.0,
+    "fontScale": 1,
     "appNameEn": "Home Science with Simmee",
     "appNameHi": "होम साइंस विद सिम्मी",
     "announcementEn": "",
@@ -31,7 +31,7 @@
       "titleHi": "खाद्य समूह (Food Groups)",
       "description": "Classification of food items (carbohydrates, proteins, fats, vitamins, minerals, water, etc.), importance of a balanced diet.",
       "videos": [],
-      "notesHtml": "hey there",
+      "notesHtml": "",
       "notesHtmlHi": "",
       "mockQuestions": [],
       "pyqQuestions": []
@@ -43,31 +43,9 @@
       "titleHi": "गृह विज्ञान में अनुसंधान प्रवृत्तियाँ",
       "description": "Current methodologies and research developments in Home Science.",
       "videos": [],
-      "notesHtml": "Hey there Raj",
+      "notesHtml": "",
       "notesHtmlHi": "",
-      "mockQuestions": [
-        {
-          "id": "u13_s1_mock_1796646049533",
-          "type": "mcq",
-          "question": "Hey there Raj",
-          "options": [
-            "q",
-            "r",
-            "y",
-            "i"
-          ],
-          "correctIndex": 0,
-          "explanation": "hAhhAhha",
-          "questionHi": "Raj",
-          "explanationHi": "shhaha",
-          "optionsHi": [
-            "w",
-            "t",
-            "u",
-            "o"
-          ]
-        }
-      ],
+      "mockQuestions": [],
       "pyqQuestions": []
     },
     {
@@ -77,8 +55,8 @@
       "titleHi": "वस्त्र रसायन (Textile Chemistry)",
       "description": "The role of fibers, dyes, and chemicals in textile production.",
       "videos": [],
-      "notesHtml": "hey there<h3 style=\"color:#880E4F;\">Heading</h3>\n",
-      "notesHtmlHi": "zbbzb hJan",
+      "notesHtml": "",
+      "notesHtmlHi": "",
       "mockQuestions": [],
       "pyqQuestions": []
     }

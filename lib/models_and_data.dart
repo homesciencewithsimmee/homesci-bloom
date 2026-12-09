@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'syllabus_data.dart';
 import 'account_storage.dart';
+import 'question_validation.dart';
 
 Map<String, dynamic> _decodeJsonInBackground(String body) {
   return jsonDecode(body) as Map<String, dynamic>;
@@ -47,6 +48,7 @@ class QuizQuestion {
   final String explanation;
   final String? explanationHi;
   final String? yearTag;
+  final String? sourceReference;
 
   const QuizQuestion({
     required this.id,
@@ -65,6 +67,7 @@ class QuizQuestion {
     required this.explanation,
     this.explanationHi,
     this.yearTag,
+    this.sourceReference,
   });
 
   String textFor(bool hi) => (hi && questionHi != null && questionHi!.isNotEmpty)
@@ -95,13 +98,14 @@ class QuizQuestion {
           : explanation;
 
   factory QuizQuestion.fromJson(Map<String, dynamic> j) {
+    validateQuestion(j);
     final typeStr = (j['type'] ?? 'mcq').toString();
     final type = QuestionType.values.firstWhere(
       (e) => e.name == typeStr,
       orElse: () => QuestionType.mcq,
     );
     return QuizQuestion(
-      id: j['id']?.toString() ?? UniqueKey().toString(),
+      id: stableQuestionId(j),
       type: type,
       question: j['question'] ?? '',
       questionHi: j['questionHi'],
@@ -119,10 +123,11 @@ class QuizQuestion {
       optionsHi: j['optionsHi'] != null
           ? List<String>.from(j['optionsHi'])
           : null,
-      correctIndex: j['correctIndex'] ?? 0,
+      correctIndex: j['correctIndex'] as int,
       explanation: j['explanation'] ?? '',
       explanationHi: j['explanationHi'],
       yearTag: j['yearTag'],
+      sourceReference: j['sourceReference'],
     );
   }
 }
@@ -160,24 +165,64 @@ class SubTopic {
           ? notesContentHi!
           : notesContent;
 
+  static List<QuizQuestion> _questions(Object? value, {bool pyq = false}) {
+    final result = <QuizQuestion>[];
+    final ids = <String>{};
+    if (value is! List) return result;
+    for (final row in value) {
+      if (row is! Map<String, dynamic>) continue;
+      if (row['id'] == 'u13_s1_mock_1796646049533') continue;
+      if (pyq && !hasPyqSource(row)) continue;
+      try {
+        final q = QuizQuestion.fromJson(row);
+        if (ids.add(q.id)) result.add(q);
+      } on FormatException {
+        // Invalid items are excluded; do not invent missing choices or answers.
+      } catch (_) {}
+    }
+    return result;
+  }
+
+  static String? _meaningfulNotes(Object? value) {
+    if (value is! String || value.trim().isEmpty) return null;
+    final plain = value.replaceAll(RegExp(r'<[^>]*>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
+    if (const {'hey there','hey there raj','hey there heading','zbbzb hjan'}.contains(plain)) return null;
+    return value;
+  }
+
   factory SubTopic.fromJson(Map<String, dynamic> j) => SubTopic(
         id: j['id'] ?? '',
         code: j['code'] ?? '',
         title: j['title'] ?? '',
         titleHi: j['titleHi'],
         description: j['description'] ?? '',
-        videos: (j['videos'] as List? ?? [])
-            .map((v) => VideoItem.fromJson(v))
-            .toList(),
-        notesContent: j['notesHtml'] ?? j['notesContent'] ?? '<p>Notes coming soon.</p>',
-        notesContentHi: j['notesHtmlHi'] ?? j['notesContentHi'],
-        mockQuestions: (j['mockQuestions'] as List? ?? [])
-            .map((q) => QuizQuestion.fromJson(q))
-            .toList(),
-        pyqQuestions: (j['pyqQuestions'] as List? ?? [])
-            .map((q) => QuizQuestion.fromJson(q))
-            .toList(),
+        videos: (j['videos'] as List? ?? []).whereType<Map<String,dynamic>>()
+            .where((v) => v['youtubeVideoId'] is String &&
+                RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(v['youtubeVideoId']) &&
+                !const ['kKKM8Y-u7ds','i7idZfS8t8w'].contains(v['youtubeVideoId']))
+            .map(VideoItem.fromJson).toList(),
+        notesContent: _meaningfulNotes(j['notesHtml'] ?? j['notesContent']) ?? '',
+        notesContentHi: _meaningfulNotes(j['notesHtmlHi'] ?? j['notesContentHi']),
+        mockQuestions: _questions(j['mockQuestions']),
+        pyqQuestions: _questions(j['pyqQuestions'], pyq: true),
       );
+
+  SubTopic overlay(SubTopic remote, Set<String> clearFields) => SubTopic(
+    id: id, code: remote.code.isEmpty ? code : remote.code,
+    title: remote.title.isEmpty ? title : remote.title,
+    titleHi: remote.titleHi ?? titleHi,
+    description: remote.description.isEmpty ? description : remote.description,
+    videos: clearFields.contains('videos') ? const [] : remote.videos.isEmpty ? videos : remote.videos,
+    notesContent: clearFields.contains('notesHtml') ? '<p>Notes not yet available.</p>' :
+      remote.notesContent.isEmpty ? notesContent : remote.notesContent,
+    notesContentHi: clearFields.contains('notesHtmlHi') ? '<p>हिंदी नोट्स अभी उपलब्ध नहीं हैं।</p>' :
+      remote.notesContentHi ?? notesContentHi,
+    mockQuestions: clearFields.contains('mockQuestions') ? const [] :
+      remote.mockQuestions.isEmpty ? mockQuestions : remote.mockQuestions,
+    pyqQuestions: clearFields.contains('pyqQuestions') ? const [] :
+      remote.pyqQuestions.isEmpty ? pyqQuestions : remote.pyqQuestions,
+  );
+
 }
 
 class SyllabusUnit {
@@ -270,7 +315,8 @@ class StudentDoubt {
 }
 
 class StudyAppController extends ChangeNotifier {
-  static const String remoteContentUrl = '';
+  static const String remoteContentUrl = 'https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json';
+  int _syncGeneration = 0;
 
   String get _completedKey => accountStorageKey(_accountId!, 'bloom_completed');
   String get _bookmarkedKey => accountStorageKey(_accountId!, 'bloom_bookmarked');
@@ -366,39 +412,57 @@ class StudyAppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String> syncFromCloud([String? customUrl]) async {
-    final url = (customUrl != null && customUrl.isNotEmpty)
-        ? customUrl
-        : remoteContentUrl;
-    if (url.isEmpty) return 'Content is up to date ✨';
-    try {
-      final res =
-          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));
-      if (res.statusCode == 200) {
-        final decoded = await compute(_decodeJsonInBackground, res.body);
-        final updated = <String, SubTopic>{};
-        for (final item in (decoded['subTopics'] as List? ?? [])) {
-          final st = SubTopic.fromJson(item);
-          updated[st.id] = st;
-        }
-        _units = _units.map((u) {
-          return SyllabusUnit(
-            unitNumber: u.unitNumber,
-            romanNumeral: u.romanNumeral,
-            title: u.title,
-            titleHi: u.titleHi,
-            shortTitle: u.shortTitle,
-            icon: u.icon,
-            color: u.color,
-            subTopics: u.subTopics.map((s) => updated[s.id] ?? s).toList(),
-          );
-        }).toList();
-        notifyListeners();
-        return 'Updated ${updated.length} topics successfully! ✨';
+  List<SyllabusUnit> mergeCloudDocument(Map<String, dynamic> decoded) {
+    final rows = decoded['subTopics'];
+    if (rows is! List) throw const FormatException('Invalid cloud topic list.');
+    final updated = <String, Map<String, dynamic>>{};
+    for (final item in rows) {
+      if (item is! Map<String, dynamic> || item['id'] is! String) continue;
+      if (updated.containsKey(item['id'])) throw const FormatException('Duplicate topic ID.');
+      updated[item['id'] as String] = item;
+    }
+    final known = _units.expand((u) => u.subTopics).map((s) => s.id).toSet();
+    return _units.map((u) {
+      final topics = <SubTopic>[];
+      for (final s in u.subTopics) {
+        final row = updated[s.id];
+        if (row == null) { topics.add(s); continue; }
+        try {
+          topics.add(s.overlay(SubTopic.fromJson(row),
+            (row['clearFields'] as List? ?? []).whereType<String>().toSet()));
+        } catch (_) { topics.add(s); }
       }
-      return 'Could not sync right now.';
+      for (final row in updated.values) {
+        if (known.contains(row['id']) || row['unitNumber'] != u.unitNumber) continue;
+        try {
+          final topic = SubTopic.fromJson(row);
+          if (topic.id.trim().isNotEmpty && topic.title.trim().isNotEmpty &&
+              topic.code.trim().isNotEmpty) topics.add(topic);
+        } catch (_) {}
+      }
+      return SyllabusUnit(unitNumber: u.unitNumber, romanNumeral: u.romanNumeral,
+        title: u.title, titleHi: u.titleHi, shortTitle: u.shortTitle,
+        icon: u.icon, color: u.color, subTopics: topics);
+    }).toList();
+  }
+
+  Future<String> syncFromCloud([String? customUrl]) async {
+    final generation = ++_syncGeneration;
+    final url = customUrl != null && customUrl.isNotEmpty ? customUrl : remoteContentUrl;
+    try {
+      final uri = Uri.parse(url);
+      final fresh = uri.replace(queryParameters: {...uri.queryParameters,
+        'v': DateTime.now().millisecondsSinceEpoch.toString()});
+      final res = await http.get(fresh, headers: const {'Cache-Control':'no-cache'})
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return 'Could not sync right now.';
+      final decoded = await compute(_decodeJsonInBackground, res.body);
+      if (generation != _syncGeneration) return 'Newer sync in progress.';
+      _units = mergeCloudDocument(decoded);
+      notifyListeners();
+      return 'Content updated.';
     } catch (_) {
-      return 'Offline mode active.';
+      return 'Cloud update unavailable. Existing content retained.';
     }
   }
 

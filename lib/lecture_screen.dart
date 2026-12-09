@@ -37,8 +37,7 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
     final id = widget.subTopic.videos[index].youtubeVideoId.trim();
     if (id.isEmpty) return false;
     // Sample placeholder IDs on other topics show "Upcoming" until you upload your real YouTube video!
-    if (widget.subTopic.id != 'u1_s1' &&
-        (id == 'kKKM8Y-u7ds' || id == 'i7idZfS8t8w')) {
+    if (id == 'kKKM8Y-u7ds' || id == 'i7idZfS8t8w') {
       return false;
     }
     return true;
