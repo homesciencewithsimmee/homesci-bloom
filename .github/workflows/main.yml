@@ -137,6 +137,7 @@ jobs:
         run: |
           flutter pub get
           dart test/practice_logic_check.dart
+          node test/ranked_backend_check.js
           flutter test test/practice_layout_test.dart test/study_buddy_test.dart
           flutter build apk --release --build-number=${{ github.run_number }}
           cp build/app/outputs/flutter-apk/app-release.apk Home-Science-with-Simmee.apk

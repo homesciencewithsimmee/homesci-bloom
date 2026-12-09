@@ -151,6 +151,20 @@ class _RankedExamScreenState extends State<RankedExamScreen> with WidgetsBinding
     if (refresh && mounted) await _load();
   }
 
+  Future<void> _leaveAttempt() async {
+    if (_busy) return;
+    final yes = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Leave ranked exam?'),
+      content:const Text('The server timer keeps running. Unsubmitted answers will be lost. You can resume only before the deadline.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Continue exam')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Leave'))]));
+    if (!mounted || yes!=true || _busy) return;
+    _timer?.cancel();
+    _clock.stop();
+    setState(() { _questions=[]; _answers=[]; _finished=true; _frozen=false; _error=''; });
+    await _load();
+  }
+
   Future<void> _confirm() async {
     final yes = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:const Text('Submit ranked exam?'),
@@ -164,12 +178,12 @@ class _RankedExamScreenState extends State<RankedExamScreen> with WidgetsBinding
   Widget build(BuildContext context) {
     final hi = SessionScope.of(context).isHindi;
     final color = ConfigScope.of(context).primaryColor;
-    final active = _questions.isNotEmpty;
+    final active = _sameOwner && _questions.isNotEmpty;
     return PopScope(
       canPop: !active,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && active && !_busy) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Submit this ranked attempt before leaving.')));
+          _leaveAttempt();
         }
       },
       child: Scaffold(
@@ -196,6 +210,7 @@ class _RankedExamScreenState extends State<RankedExamScreen> with WidgetsBinding
                 OutlinedButton(onPressed:_busy||_index==_questions.length-1?null:()=>setState(()=>_index++),child:const Text('Save & Next')),
               ],
               FilledButton(onPressed:_busy?null:(_frozen?_submit:_confirm),child:Text(_frozen?'Retry submission':'Submit test')),
+              TextButton(onPressed:_busy?null:_leaveAttempt,child:const Text('Leave exam')),
             ])),
           ]) : _buildBoard(color)),
       ),
