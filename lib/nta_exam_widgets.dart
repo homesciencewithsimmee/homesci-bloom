@@ -20,6 +20,7 @@ void showNtaQuestionPalette({
 }) {
   showModalBottomSheet(
     context: context,
+    isScrollControlled: true,
     backgroundColor: Theme.of(context).cardColor,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -29,10 +30,22 @@ void showNtaQuestionPalette({
       final reviewCount = flagged.length;
       final leftCount = total - answeredCount;
 
-      return SafeArea(
+      String jumpText='';
+      String? jumpError;
+      return StatefulBuilder(builder:(ctx,setSheetState){
+        void jump(){
+          final number=int.tryParse(jumpText.trim());
+          if(number==null||number<1||number>total){
+            setSheetState(()=>jumpError=isHindi?'1 से $total तक प्रश्न संख्या लिखें':'Enter a question number from 1 to $total');
+            return;
+          }
+          Navigator.pop(ctx);
+          onJumpTo(number-1);
+        }
+        return SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-          child: Column(
+          padding: EdgeInsets.fromLTRB(18, 16, 18, 18+MediaQuery.viewInsetsOf(ctx).bottom),
+          child: ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(ctx).height*.85-MediaQuery.viewInsetsOf(ctx).bottom>80?MediaQuery.sizeOf(ctx).height*.85-MediaQuery.viewInsetsOf(ctx).bottom:80),child:SingleChildScrollView(child:Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
@@ -71,11 +84,25 @@ void showNtaQuestionPalette({
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              Row(children:[
+                Expanded(child:TextField(
+                  keyboardType:TextInputType.number,
+                  inputFormatters:[FilteringTextInputFormatter.digitsOnly],
+                  textInputAction:TextInputAction.go,
+                  decoration:InputDecoration(isDense:true,labelText:isHindi?'प्रश्न संख्या':'Question number',hintText:'1 – $total',errorText:jumpError,border:const OutlineInputBorder()),
+                  onChanged:(v){jumpText=v;if(jumpError!=null)setSheetState(()=>jumpError=null);},
+                  onSubmitted:(_)=>jump(),
+                )),
+                const SizedBox(width:8),
+                FilledButton(onPressed:jump,child:Text(isHindi?'जाएँ':'Go')),
+              ]),
               const SizedBox(height: 14),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 260),
                 child: GridView.builder(
-                  shrinkWrap: true,
+                  shrinkWrap: false,
+                  primary: false,
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 6,
                     mainAxisSpacing: 8,
@@ -126,9 +153,9 @@ void showNtaQuestionPalette({
                 ),
               ),
             ],
-          ),
+          ))),
         ),
-      );
+      );});
     },
   );
 }

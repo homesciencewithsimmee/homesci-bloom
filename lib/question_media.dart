@@ -6,6 +6,16 @@ const questionImageMarker='[[SIMMEE_IMAGE:';
 const maxQuestionImageBytes=2*1024*1024;
 bool hasQuestionImage(String s)=>questionImagePattern.hasMatch(s);
 String plainQuestionText(String s)=>s.replaceAll(questionImagePattern,'[Diagram]');
+final _crcTable=List<int>.generate(256,(i){
+  var c=i;
+  for(var j=0;j<8;j++){c=(c&1)!=0?0xedb88320^(c>>>1):c>>>1;}
+  return c;
+});
+int _crc32(Uint8List bytes,int start,int end){
+  var crc=0xffffffff;
+  for(var i=start;i<end;i++){crc=_crcTable[(crc^bytes[i])&255]^(crc>>>8);}
+  return (crc^0xffffffff)&0xffffffff;
+}
 void _checkDimensions(int w,int h){
   if(w<1||h<1||w>4096||h>4096||w*h>12000000){
     throw const FormatException('Image dimensions exceed 4096 pixels or 12 megapixels.');
@@ -26,6 +36,7 @@ Uint8List checkedQuestionImage(String encoded,{String? mime}){
     while(at+12<=bytes.length){
       final length=d.getUint32(at),type=d.getUint32(at+4);
       if(length>bytes.length-at-12)throw const FormatException('Incomplete PNG image.');
+      if(_crc32(bytes,at+4,at+8+length)!=d.getUint32(at+8+length))throw const FormatException('Damaged PNG image checksum.');
       if(type==0x6163544c||type==0x6663544c||type==0x66644154)throw const FormatException('Animated images are not supported.');
       if(type==0x49444154)seenData=true;
       at+=length+12;
