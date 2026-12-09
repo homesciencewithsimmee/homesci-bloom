@@ -11,11 +11,18 @@ on:
       - 'test/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - 'android_teacher/**'
+      - 'assets/**'
+      - '.metadata'
       - '.github/workflows/**'
       - 'Home_Science_Logo_4K_Refined.png'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-teacher-android:
@@ -53,76 +60,40 @@ jobs:
           actual=$(keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android | sha256sum | cut -d' ' -f1)
           test "${#expected}" -eq 64 && test "$actual" = "$expected" || { echo "::error::Keystore does not match the existing APK certificate."; exit 1; }
 
-      - name: Prepare canonical teacher Android host
+      - name: Select version-controlled Android host
         run: |
-          # Generate the temporary Android host outside the tracked source tree.
+          set -euo pipefail
+          test -f pubspec.lock
+          test -f .metadata
+          test -f assets/app_logo.png
+          # Only the disposable CI checkout is changed. Both hosts are tracked.
+          test -f android_teacher/app/build.gradle.kts
+          mv android "$RUNNER_TEMP/student-android"
+          cp -a android_teacher android
+          test -x android/gradlew
+          test -f android/gradle/wrapper/gradle-wrapper.jar
+          grep -F 'applicationId = "com.simmeeteacher.homesci_bloom_net"' android/app/build.gradle.kts
           if find lib -mindepth 2 -type f -name '*.dart' -print -quit | grep -q .; then
-            echo "Unexpected nested Dart source; normalize paths before building." >&2
+            echo "Unexpected nested Dart sources" >&2
             exit 1
           fi
-          mkdir -p /tmp/my_code
-          cp Home_Science_Logo_4K_Refined.png /tmp/my_code/raw_logo
-          host=$(mktemp -d "$RUNNER_TEMP/simmee-host.XXXXXX")
-          flutter create --no-pub --project-name homesci_bloom_net --org com.simmeeteacher --platforms=android "$host"
-          if [ -e android ]; then
-            echo "Android host already exists; refusing to overwrite it." >&2
-            exit 1
-          fi
-          cp -r "$host/android" ./
-          if [ ! -f .metadata ]; then cp "$host/.metadata" ./; fi
 
-
-      - name: Apply Teacher App Name, Logo & Build Settings
-        run: |
-          if [ -f "/tmp/my_code/raw_logo" ]; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
-            rm -rf android/app/src/main/res/mipmap-anydpi-v26
-            convert /tmp/my_code/raw_logo -resize 48x48! android/app/src/main/res/mipmap-mdpi/ic_launcher.png
-            convert /tmp/my_code/raw_logo -resize 72x72! android/app/src/main/res/mipmap-hdpi/ic_launcher.png
-            convert /tmp/my_code/raw_logo -resize 96x96! android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
-            convert /tmp/my_code/raw_logo -resize 144x144! android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
-            convert /tmp/my_code/raw_logo -resize 192x192! android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-          fi
-
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's|android:label="[^"]*"|android:label="Simmee Teacher"|' "$MANIFEST"
-          grep -q "android.permission.INTERNET" "$MANIFEST" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$MANIFEST"
-
-          if [ -f "android/app/build.gradle.kts" ]; then
-            printf '\nandroid {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }\n}\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> android/app/build.gradle.kts
-          elif [ -f "android/app/build.gradle" ]; then
-            printf '\nandroid {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }\n}\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> android/app/build.gradle
-          fi
-
-      - name: Resolve dependencies
-        run: flutter pub get
-
-      - name: Capture generated project for source migration
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
+      - name: Set up Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
         with:
-          name: teacher-generated-project
-          retention-days: 7
-          include-hidden-files: true
-          path: |
-            lib/
-            android/
-            assets/
-            .metadata
-            pubspec.yaml
-            pubspec.lock
-            !android/local.properties
-            !android/key.properties
-            !android/**/*.jks
-            !android/**/*.keystore
-            !android/.gradle/**
-            !android/**/build/**
+          cache-read-only: false
+
+      - name: Resolve exact locked dependencies
+        run: |
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock pubspec.yaml
 
       - name: Build Teacher Admin Release APK
         run: |
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter test
-          flutter build apk --release --build-name=3.0.${{ github.run_number }} --build-number=${{ github.run_number }} -t lib/teacher_admin_app.dart
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+          flutter test --no-pub
+          flutter build apk --release --no-pub --build-name=3.0.${{ github.run_number }} --build-number=${{ github.run_number }} -t lib/teacher_admin_app.dart
+          git diff --exit-code -- pubspec.lock pubspec.yaml
           cp build/app/outputs/flutter-apk/app-release.apk Simmee-Teacher-Admin.apk
 
       - name: Upload validation APK
@@ -143,8 +114,25 @@ jobs:
           actual=$("$signer" verify --print-certs Simmee-Teacher-Admin.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')
           test "${#expected}" -eq 64 && test "$actual" = "$expected" || { echo "::error::Release APK signing certificate mismatch."; exit 1; }
 
-      - name: Publish Teacher Admin APK
+      - name: Upload certificate-verified release candidate
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: teacher-release-candidate
+          path: Simmee-Teacher-Admin.apk
+          retention-days: 3
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build-teacher-android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: teacher-release-candidate
+      - name: Publish Teacher Admin APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: teacher-v3.0.${{ github.run_number }}
