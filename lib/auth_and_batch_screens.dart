@@ -230,16 +230,20 @@ class UserSessionController extends ChangeNotifier {
     _hasChosenLanguage = false;
   }
 
+  Future<void> _signOutAndReset() async {
+    _clearIdentity();
+    await onAccountChanged?.call(null);
+    notifyListeners();
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
+  }
+
   Future<void> logout() async {
     if (_changingAccount) return;
     _changingAccount = true;
     try {
-      _clearIdentity();
-      await onAccountChanged?.call(null);
-      notifyListeners();
-      try {
-        await GoogleSignIn.instance.signOut();
-      } catch (_) {}
+      await _signOutAndReset();
     } finally {
       _changingAccount = false;
     }
@@ -248,14 +252,19 @@ class UserSessionController extends ChangeNotifier {
   Future<void> deleteLocalAccount() async {
     final id = _accountId;
     if (id == null || _changingAccount) return;
-    // Reset controllers before deleting the account's persisted records.
-    await logout();
-    final prefs = await SharedPreferences.getInstance();
-    final prefix = accountStoragePrefix(id);
-    for (final key in prefs.getKeys().where((k) => k.startsWith(prefix)).toList()) {
-      if (!await prefs.remove(key)) {
-        throw StateError('Some local data could not be deleted.');
+    _changingAccount = true;
+    try {
+      // Prevent a new login from racing with deletion of this account.
+      await _signOutAndReset();
+      final prefs = await SharedPreferences.getInstance();
+      final prefix = accountStoragePrefix(id);
+      for (final key in prefs.getKeys().where((k) => k.startsWith(prefix)).toList()) {
+        if (!await prefs.remove(key)) {
+          throw StateError('Some local data could not be deleted.');
+        }
       }
+    } finally {
+      _changingAccount = false;
     }
   }
 }
