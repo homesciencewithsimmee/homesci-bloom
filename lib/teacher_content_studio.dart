@@ -117,6 +117,19 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
             return Card(child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text('${i+1}. ${q['question']}',style:const TextStyle(fontWeight:FontWeight.bold)),
               Text(q['questionHi'] as String),
+              if(q['type']=='assertionReason')...[
+                Text('Assertion: ${q['assertion']}'),
+                Text('कथन: ${q['assertionHi']}'),
+                Text('Reason: ${q['reason']}'),
+                Text('कारण: ${q['reasonHi']}'),
+              ],
+              if(q['type']=='matchList')...[
+                for(var r=0;r<(q['matchRows'] as List).length;r++)
+                  Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                    Text((q['matchRows'][r] as List).join('  |  ')),
+                    Text((q['matchRowsHi'][r] as List).join('  |  ')),
+                  ])),
+              ],
               for(var j=0;j<4;j++)Text('${String.fromCharCode(65+j)}) ${en[j]} / ${hi[j]}',
                 style:TextStyle(color:j==q['correctIndex']?Colors.green.shade800:null,fontWeight:j==q['correctIndex']?FontWeight.bold:null)),
               if((q['explanation'] as String).isNotEmpty)Text(q['explanation'] as String),
@@ -135,12 +148,14 @@ class _TeacherQuestionPairCardState extends State<TeacherQuestionPairCard> with 
   }
   @override Widget build(BuildContext context){super.build(context);return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(widget.title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
-    Text('${widget.existingCount} questions in this draft bank. Use matching question numbers and answer keys in both HTML files.'),
+    Text('${widget.existingCount} questions in this draft bank. Use matching question numbers, types and answer keys in both HTML files. Supports MCQs, matching tables, assertion–reason and statement questions.'),
     if(widget.isPyq)const Text('Only upload verified past-paper material and exam labels.'),
     _fileButton('English MCQ HTML',_en,()=>_pick(false),_busy),
     _fileButton('Hindi MCQ HTML',_hi,()=>_pick(true),_busy),
     Wrap(spacing:8,children:[
       TextButton.icon(onPressed:()async{await Clipboard.setData(const ClipboardData(text:bilingualHtmlTemplate));if(mounted)setState(()=>_message='HTML template copied. Use it in both languages.');},icon:const Icon(Icons.copy),label:const Text('Copy HTML template')),
+      TextButton.icon(onPressed:_busy?null:()async{await Clipboard.setData(const ClipboardData(text:structuredHtmlTemplate));if(mounted)setState(()=>_message='Advanced HTML example copied.');},icon:const Icon(Icons.table_chart_outlined),label:const Text('Copy advanced template')),
+      TextButton.icon(onPressed:_busy?null:()async{await Clipboard.setData(const ClipboardData(text:pairedHtmlPrompt));if(mounted)setState(()=>_message='AI formatting instructions copied.');},icon:const Icon(Icons.auto_awesome),label:const Text('Copy AI formatting prompt')),
       FilledButton.icon(onPressed:_busy?null:_review,icon:const Icon(Icons.fact_check),label:const Text('Validate & preview')),
     ]),
     if(_message.isNotEmpty)Text(_message),

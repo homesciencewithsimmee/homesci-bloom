@@ -19,6 +19,32 @@ void main(){
     expect(()=>parseBilingualHtml(en+q(2,'First?','B'),q(1,'पहला?','B')+q(2,'दूसरा?','B'),targetId:'t',isPyq:false),throwsFormatException);
     expect(()=>parseBilingualHtml(en.replaceAll('<p>Ans: B</p>',''),q(1,'पहला?','B'),targetId:'t',isPyq:false),throwsFormatException);
   });
+  test('structured match and assertion cards preserve both languages',(){
+    final en=structuredHtmlTemplate;
+    final hi=en.replaceAll('Match List I with List II.','सूची का मिलान करें।').replaceAll('A. Milk','A. दूध').replaceAll('Vitamin C is water soluble.','विटामिन सी जल में घुलनशील है।');
+    final qs=parseBilingualHtml(en,hi,targetId:'topic',isPyq:true);
+    expect(qs.length,2);
+    expect(qs.first['type'],'matchList');
+    expect(qs.first['matchRowsHi'][0][0],'A. दूध');
+    expect(qs.first['correctIndex'],1);
+    expect(qs.last['type'],'assertionReason');
+    expect(qs.last['assertionHi'],'विटामिन सी जल में घुलनशील है।');
+  });
+  test('structured banks fail on conflicting keys, missing cells and mixed content',(){
+    final en=structuredHtmlTemplate;
+    List<Map<String,dynamic>> parse(String hi)=>parseBilingualHtml(en,hi,targetId:'t',isPyq:false);
+    expect(()=>parse(en.replaceFirst('data-answer="B"','data-answer="A"')),throwsFormatException);
+    expect(()=>parse(en.replaceFirst('<td>I. Iron</td>','')),throwsFormatException);
+    expect(()=>parse(en.replaceFirst('</body>','<p>Q3. Unlabelled question</p></body>')),throwsFormatException);
+    expect(()=>parse(en.replaceFirst('<td>A. Milk</td>','<td hidden>A. Milk</td>')),throwsFormatException);
+    expect(()=>parse(en.replaceFirst('data-option="D"','data-option="A"')),throwsFormatException);
+  });
+  test('structured statement questions keep the complete stem',(){
+    final doc='<article data-question="1" data-type="statement" data-answer="C"><p data-field="question">Statement I: Milk contains calcium. Statement II: Water is a nutrient.</p><p data-option="A">One</p><p data-option="B">Two</p><p data-option="C">Both</p><p data-option="D">Neither</p></article>';
+    final q=parseBilingualHtml(doc,doc,targetId:'t',isPyq:false).single;
+    expect(q['type'],'statement');
+    expect(q['question'],contains('Statement II'));
+  });
   test('normalize real YouTube links only',(){
     expect(youtubeUploadId('https://youtu.be/abcdefghijk'),'abcdefghijk');
     expect(youtubeUploadId('https://www.youtube.com/watch?v=abcdefghijk'),'abcdefghijk');
