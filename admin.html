@@ -41,13 +41,16 @@
 <body>
 <header>
   <h1>🌸 Home Science with Simmee — Teacher Panel</h1>
-  <p>13 Units • 59 Topics • English & Hindi Notes, Videos, PYQs, Mocks & Premium Series</p>
+  <p>13 internal study sections • English & Hindi Notes, Videos, PYQs, Mocks & Premium Series</p>
   <div class="row">
     <button class="btn b-l" onclick="loadLive()">☁️ Load Live</button>
     <label class="btn b-l" style="margin:0;">📂 Load JSON<input type="file" accept=".json" style="display:none" onchange="impFile(event)"/></label>
-    <button class="btn b-g" onclick="dlJson()">⬇️ Download JSON</button>
-    <button class="btn b-l" onclick="copyJson()">📋 Copy JSON</button>
+    <button class="btn b-g" onclick="dlJson()">⬇️ Review public JSON export</button>
+    <button class="btn b-l" onclick="backupDraft()">💾 Download private draft backup</button>
+    <button class="btn b-l" onclick="copyJson()">📋 Copy reviewed public JSON</button>
+    <button class="btn b-l" onclick="recoverLegacy()">Recover older local draft</button>
   </div>
+<p id="draftStatus" role="status" style="margin-top:10px">Load current live content before preparing a public export.</p>
 </header>
 
 <div class="wrap">
@@ -107,7 +110,7 @@
       <div><label>Section</label><select id="qCat" onchange="qUI()"><option value="mock">Practice Mock</option><option value="pyq">PYQ (Previous Year)</option></select></div>
       <div><label>NTA Type</label><select id="qTyp" onchange="qUI()"><option value="mcq">Normal MCQ</option><option value="assertionReason">Assertion (A) & Reason (R)</option><option value="matchList">Match List I & II</option><option value="statement">Statement I & II</option></select></div>
     </div>
-    <div id="yrBox" style="display:none;"><label>Exam Year Tag</label><input id="qYr" placeholder="UGC NET June 2026"/></div>
+    <div id="yrBox" style="display:none;"><label>Verified exam session</label><input id="qYr" placeholder="UGC NET June 2026"/><label>Question paper / answer key reference</label><input id="qSource" placeholder="Verified official paper reference"/></div>
     <div class="g2">
       <div><label>Question (English)</label><textarea id="qEn" rows="2"></textarea></div>
       <div><label>प्रश्न (हिंदी — Optional)</label><textarea id="qHi" rows="2"></textarea></div>
@@ -132,7 +135,7 @@
       <div><label>Option D (EN)</label><input id="o3"/><label>Option D (हिं)</label><input id="oh3"/></div>
     </div>
     <div class="g2">
-      <div><label>Correct Option</label><select id="qCor"><option value="0">Option A</option><option value="1">Option B</option><option value="2">Option C</option><option value="3">Option D</option></select></div>
+      <div><label>Correct Option</label><select id="qCor"><option value="">Select correct answer</option><option value="0">Option A</option><option value="1">Option B</option><option value="2">Option C</option><option value="3">Option D</option></select></div>
       <div><label>Explanation (English)</label><input id="qEx"/><label>व्याख्या (हिंदी — Optional)</label><input id="qExHi"/></div>
     </div>
     <button class="btn b-p" style="margin-top:10px;" onclick="addQ()">+ Add Question</button>
@@ -161,98 +164,171 @@
     <label>PDF Title</label><input id="ppT" placeholder="Mock 1-5 PDF"/>
     <label>PDF Link (Google Drive / URL)</label><input id="ppU" placeholder="https://..."/>
     <button class="btn b-p" style="margin-top:8px;" onclick="addPaidP()">+ Add PDF Link</button>
-    <div id="ppList"></div>
+    <div id="ppList"></div><h2>Existing premium mock drafts</h2><div id="pmList"></div><p>Private draft backup only. Paid questions, guides and links must not be uploaded to public GitHub.</p>
   </div>
 </div>
 <div id="toast" class="toast"></div>
 
 <script>
+"use strict";
 const LIVE_URL="https://raw.githubusercontent.com/homesciencewithsimmee/homesci-bloom/main/syllabus_content.json";
 const SYL=window.SIMMEE_SYLLABUS||[];
-let st=JSON.parse(localStorage.getItem("simmee_st_v2")||"{}");
-let pd=JSON.parse(localStorage.getItem("simmee_pd_v2")||"{}");
-let nLang="en";
-
+const KEY="simmee_admin_draft_v3";
 const $=id=>document.getElementById(id);
-const save=()=>{localStorage.setItem("simmee_st_v2",JSON.stringify(st));localStorage.setItem("simmee_pd_v2",JSON.stringify(pd));};
-const msg=m=>{const t=$("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2200);};
-const meta=()=>SYL[$("uSel").value].subs.find(x=>x.id===$("sSel").value);
-function cur(){const m=meta();if(!st[m.id])st[m.id]={id:m.id,code:m.code,title:m.title,titleHi:m.titleHi,description:m.desc,videos:[],notesHtml:"",notesHtmlHi:"",mockQuestions:[],pyqQuestions:[]};return st[m.id];}
+let st=Object.create(null),pd=Object.create(null),root=null,baseBody=null,dirty=false,nLang="en",revision=0;
+let originalTopicIds=new Set(),originalPackIds=new Set(),storageFault=false;
+const msg=m=>{const t=$("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",3000);};
+function status(m){$("draftStatus").textContent=m;}
+const obj=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+const nonempty=v=>typeof v==="string"&&v.trim()!=="";
+const safeId=v=>nonempty(v)&&/^[A-Za-z0-9_-]{1,160}$/.test(v)&&!["__proto__","constructor","prototype"].includes(v);
+const clone=v=>JSON.parse(JSON.stringify(v));
+function choices(v){return Array.isArray(v)&&v.length===4&&v.every(x=>nonempty(x)&&!/^Option [A-D]$/i.test(x.trim()))&&new Set(v.map(x=>x.trim().toLowerCase())).size===4;}
+function validateQ(q,pyq){
+  if(!obj(q)||!nonempty(q.question)||!choices(q.options)||!Number.isInteger(q.correctIndex)||q.correctIndex<0||q.correctIndex>3)throw Error("Invalid question, choices or answer.");
+  if(q.optionsHi!==undefined&&q.optionsHi!==null&&!choices(q.optionsHi))throw Error("Incomplete Hindi choices.");
+  const t=q.type||"mcq";
+  if(!["mcq","assertionReason","statement","matchList"].includes(t))throw Error("Unsupported question type.");
+  if(["assertionReason","statement"].includes(t)&&(!nonempty(q.assertion)||!nonempty(q.reason)))throw Error("Both assertion/reason or statements are required.");
+  if(t==="matchList"&&(!Array.isArray(q.matchRows)||!q.matchRows.length||q.matchRows.some(r=>!Array.isArray(r)||r.length!==2||!r.every(nonempty))))throw Error("Incomplete matching rows.");
+  if(pyq&&(!nonempty(q.yearTag)||!/\b(?:19|20)\d{2}\b/.test(q.yearTag)||!/\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\b/i.test(q.yearTag)||!nonempty(q.sourceReference)))throw Error("PYQ exam month/year and verified source reference required.");
+}
+function validateDoc(input){
+  if(!obj(input)||!obj(input.appConfig)||!Array.isArray(input.subTopics)||!Array.isArray(input.specialPacks))throw Error("Document requires appConfig, subTopics and specialPacks.");
+  const j=clone(input),cfg=j.appConfig;
+  for(const key of ["appNameEn","appNameHi","primaryHex","secondaryHex","bgHex","fontStyle","announcementEn","announcementHi","upiId","doubtApiUrl","latestAppVersion","updateUrl","tabHomeEn","tabHomeHi","tabCutoffEn","tabCutoffHi","tabPracticeEn","tabPracticeHi","tabSeriesEn","tabSeriesHi"])if(cfg[key]!=null&&typeof cfg[key]!=="string")throw Error("Invalid appConfig field: "+key);
+  for(const key of ["showCutoffTab","showBouncingEmojis"])if(cfg[key]!=null&&typeof cfg[key]!=="boolean")throw Error("Invalid appConfig field: "+key);
+  if(cfg.fontScale!=null&&(!Number.isFinite(cfg.fontScale)||cfg.fontScale<=0))throw Error("Invalid font scale.");
+  if(cfg.customTabs!=null){const ids=new Set();if(!Array.isArray(cfg.customTabs)||cfg.customTabs.some(t=>!obj(t)||!safeId(t.id)||ids.has(t.id)||!ids.add(t.id)))throw Error("Invalid or duplicate custom tab.");}
+  for(const [key,id,arrays] of [["subTopics","id",["videos","mockQuestions","pyqQuestions"]],["specialPacks","productId",["htmlModules","pdfs","exclusiveMocks"]]]){
+    const seen=new Set();
+    for(const row of j[key]){
+      if(!obj(row)||!safeId(row[id])||seen.has(row[id]))throw Error("Missing or duplicate "+id);
+      seen.add(row[id]);
+      for(const field of arrays){row[field]??=[];if(!Array.isArray(row[field])||!row[field].every(obj))throw Error("Invalid "+field);}
+      if(key==="subTopics"){
+        for(const field of ["title","titleHi","code","description","notesHtml","notesHtmlHi"])if(row[field]!=null&&typeof row[field]!=="string")throw Error("Invalid topic field "+field);
+        if(row.unitNumber!=null&&(!Number.isInteger(row.unitNumber)||row.unitNumber<1||row.unitNumber>13))throw Error("Invalid internal section.");
+        if(row.clearFields!=null&&(!Array.isArray(row.clearFields)||row.clearFields.some(k=>!["videos","notesHtml","notesHtmlHi","mockQuestions","pyqQuestions"].includes(k))))throw Error("Invalid clearFields.");
+        for(const v of row.videos)if(!nonempty(v.title)||!/^[A-Za-z0-9_-]{11}$/.test(v.youtubeVideoId)||v.duration!=null&&typeof v.duration!=="string")throw Error("Invalid lecture.");
+        for(const field of ["mockQuestions","pyqQuestions"]){const qids=new Set();for(const q of row[field]){validateQ(q,field==="pyqQuestions");if(q.id!=null&&(!safeId(q.id)||qids.has(q.id)))throw Error("Duplicate/invalid question ID.");if(q.id!=null)qids.add(q.id);}}
+      }else{
+        if(row.priceAmount!=null&&(!Number.isInteger(row.priceAmount)||row.priceAmount<=0))throw Error("Invalid price.");
+        for(const q of row.exclusiveMocks)validateQ(q,false);
+        for(const g of row.htmlModules)if(!nonempty(g.title)||typeof g.htmlContent!=="string")throw Error("Invalid guide.");
+        for(const p of row.pdfs)if(!nonempty(p.title)||!safeHttps(p.pdfUrl))throw Error("Invalid PDF link.");
+      }
+    }
+  }
+  return j;
+}
+function safeHttps(value){try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password&&(!u.port||u.port==="443");}catch{return false;}}
+function youtubeId(raw){if(/^[A-Za-z0-9_-]{11}$/.test(raw))return raw;try{const u=new URL(raw);if(!safeHttps(raw))return null;let id=null;const parts=u.pathname.split("/").filter(Boolean);if(u.hostname==="youtu.be"&&parts.length===1)id=parts[0];if(["youtube.com","www.youtube.com","m.youtube.com","www.youtube-nocookie.com"].includes(u.hostname)){if(u.pathname==="/watch")id=u.searchParams.get("v");else if(parts.length===2&&["shorts","embed","live"].includes(parts[0]))id=parts[1];}return /^[A-Za-z0-9_-]{11}$/.test(id||"")?id:null;}catch{return null;}}
+function ensureDoc(){if(!root)throw Error("Load a complete JSON document first.");}
+function meta(){return SYL[$("uSel").value]?.subs.find(x=>x.id===$("sSel").value);}
+function cur(){const m=meta();if(!m)return null;if(!st[m.id])st[m.id]={id:m.id,unitNumber:Number($("uSel").value)+1,code:m.code,title:m.title,titleHi:m.titleHi,description:m.desc,videos:[],notesHtml:"",notesHtmlHi:"",mockQuestions:[],pyqQuestions:[]};return st[m.id];}
 function curP(){const id=$("pkSel").value;if(!pd[id])pd[id]={productId:id,htmlModules:[],pdfs:[],exclusiveMocks:[]};return pd[id];}
-
-function fillSubs(){const u=SYL[$("uSel").value];$("sSel").innerHTML=u.subs.map(s=>`<option value="${s.id}">${s.code} — ${s.title}</option>`).join("");loadSub();}
-function loadSub(){const d=cur();const txt=nLang==="en"?d.notesHtml:d.notesHtmlHi;$("nEd").value=txt||"";$("nPrev").innerHTML=txt||"<em>Preview appears here...</em>";renAll();}
+function payload(){
+  return {...(root||{}),subTopics:Object.values(st).filter(t=>originalTopicIds.has(t.id)||t.videos.length||t.notesHtml||t.notesHtmlHi||t.mockQuestions.length||t.pyqQuestions.length||t.clearFields?.length),specialPacks:Object.values(pd).filter(p=>originalPackIds.has(p.productId)||p.htmlModules.length||p.pdfs.length||p.exclusiveMocks.length)};
+}
+function envelope(){return {format:"simmee-admin-draft-v3",document:payload(),baseBody,dirty,originalTopicIds:[...originalTopicIds],originalPackIds:[...originalPackIds]};}
+function save(){
+  dirty=true;revision++;
+  if(storageFault){status("Local storage unavailable. Download a private backup before closing.");return;}
+  try{localStorage.setItem(KEY,JSON.stringify(envelope()));status("Draft saved on this browser only. Download a private backup regularly.");}
+  catch{storageFault=true;status("Local storage failed or is full. Draft remains in memory. DOWNLOAD A PRIVATE BACKUP NOW.");}
+}
+function download(name,value){const a=document.createElement("a"),url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"}));a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function backupDraft(){download("simmee-private-draft-backup.json",envelope());msg("Private backup downloaded. Do not upload to public GitHub.");}
+function recoverLegacy(){try{const raw=localStorage.getItem(KEY);download("simmee-local-recovery.json",{current:raw,legacyTopics:localStorage.getItem("simmee_st_v2"),legacyPacks:localStorage.getItem("simmee_pd_v2")});}catch{alert("Browser storage could not be read.");}}
+function install(j,body,oldTopics,oldPacks,isDirty){
+  const valid=validateDoc(j);root=valid;baseBody=body;st=Object.create(null);pd=Object.create(null);
+  for(const t of valid.subTopics)st[t.id]=t;for(const p of valid.specialPacks)pd[p.productId]=p;
+  originalTopicIds=new Set(oldTopics||Object.keys(st));originalPackIds=new Set(oldPacks||Object.keys(pd));dirty=isDirty;revision++;
+}
+function restore(){try{const raw=localStorage.getItem(KEY);if(raw){const e=JSON.parse(raw);if(e.format!=="simmee-admin-draft-v3")throw Error("Unknown draft");install(e.document,typeof e.baseBody==="string"?e.baseBody:null,e.originalTopicIds,e.originalPackIds,!!e.dirty);status("Restored local draft. Compare with live before export.");}else if(localStorage.getItem("simmee_st_v2")||localStorage.getItem("simmee_pd_v2"))status("Older unversioned draft retained. Use Recover older local draft before loading live.");}catch{storageFault=true;status("Saved draft is invalid or browser storage unavailable. Recover/export it before editing.");}}
+function fillSubs(){const u=SYL[$("uSel").value];$("sSel").replaceChildren(...(u?.subs||[]).map(x=>new Option(x.code+" — "+x.title,x.id)));loadSub();}
+function loadSub(){const d=cur();if(!d)return;const txt=nLang==="en"?d.notesHtml:d.notesHtmlHi;$("nEd").value=txt||"";preview(txt||"");renAll();}
 function goTab(k,b){document.querySelectorAll(".pan").forEach(e=>e.classList.remove("on"));document.querySelectorAll(".tb").forEach(e=>e.classList.remove("on"));$("p-"+k).classList.add("on");b.classList.add("on");}
-
-function addVid(){
-  const t=$("vT").value.trim(),u=$("vU").value.trim(),dur=$("vD").value.trim()||"18:00";
-  if(!t||!u)return alert("Enter Video Title and YouTube Link!");
-  const m=u.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/);
-  cur().videos.push({title:t,youtubeVideoId:m?m[1]:u,duration:dur});
-  $("vT").value=$("vU").value=$("vD").value="";save();renAll();msg("Video added! 🎬");
+// Build an inert preview tree from an allowlist. No links, images, scripts,
+// event attributes, forms, external CSS or other network-capable elements.
+const tags=new Set(["P","DIV","SPAN","H1","H2","H3","H4","H5","H6","B","STRONG","I","EM","U","S","BR","HR","UL","OL","LI","TABLE","THEAD","TBODY","TFOOT","TR","TH","TD","DETAILS","SUMMARY","BLOCKQUOTE","SUB","SUP","PRE","CODE"]);
+const drop=new Set(["SCRIPT","STYLE","IFRAME","OBJECT","EMBED","SVG","MATH","FORM","INPUT","BUTTON","LINK","META","IMG","VIDEO","AUDIO","SOURCE","TEMPLATE"]);
+const cssKeys=new Set(["color","background-color","background","border","border-left","border-right","border-top","border-bottom","border-color","border-radius","padding","margin","width","max-width","font-size","font-weight","font-style","text-align","line-height","border-collapse","text-decoration"]);
+function cleanHtml(raw){
+  const input=document.createElement("template");input.innerHTML=String(raw||"");
+  const output=document.createElement("div");
+  function append(parent,node){
+    if(node.nodeType===Node.TEXT_NODE){parent.append(document.createTextNode(node.textContent));return;}
+    if(node.nodeType!==Node.ELEMENT_NODE||drop.has(node.tagName))return;
+    const target=tags.has(node.tagName)?document.createElement(node.tagName.toLowerCase()):parent;
+    if(target!==parent){
+      for(const key of ["colspan","rowspan","border","cellpadding"])if(/^\d{1,3}$/.test(node.getAttribute(key)||""))target.setAttribute(key,node.getAttribute(key));
+      for(const item of (node.getAttribute("style")||"").split(";")){const colon=item.indexOf(":");if(colon<0)continue;const k=item.slice(0,colon).trim().toLowerCase(),v=item.slice(colon+1).trim();if(cssKeys.has(k)&&/^[#a-zA-Z0-9.,% \-]+$/.test(v)&&!/(?:url|expression|import|javascript)/i.test(v))target.style.setProperty(k,v);}
+      parent.append(target);
+    }
+    for(const child of node.childNodes)append(target,child);
+  }
+  for(const node of input.content.childNodes)append(output,node);
+  return output;
 }
+function preview(raw){const sanitized=cleanHtml(raw);$("nPrev").replaceChildren(...sanitized.childNodes);if(!raw)$("nPrev").textContent="Preview appears here…";}
+function addVid(){if(!root)return alert("Load a complete document first.");const t=$("vT").value.trim(),id=youtubeId($("vU").value.trim());if(!t||!id)return alert("Enter title and valid YouTube ID or HTTPS link.");cur().videos.push({title:t,youtubeVideoId:id,duration:$("vD").value.trim()});$("vT").value=$("vU").value=$("vD").value="";save();renAll();}
 function setNLang(l){nLang=l;$("nEnBtn").className=l==="en"?"btn b-p":"btn b-s";$("nHiBtn").className=l==="hi"?"btn b-p":"btn b-s";loadSub();}
-function saveNote(){const d=cur(),v=$("nEd").value;if(nLang==="en")d.notesHtml=v;else d.notesHtmlHi=v;$("nPrev").innerHTML=v;save();updStats();}
+function setField(d,k,v){d[k]=v;const fields=new Set(d.clearFields||[]);if(v===""||Array.isArray(v)&&!v.length)fields.add(k);else fields.delete(k);d.clearFields=[...fields];}
+function saveNote(){if(!root){status("Load a complete document before editing.");return;}const d=cur(),v=$("nEd").value;setField(d,nLang==="en"?"notesHtml":"notesHtmlHi",v);preview(v);save();updStats();}
 function ins(s){const a=$("nEd"),i=a.selectionStart;a.value=a.value.slice(0,i)+s+a.value.slice(a.selectionEnd);saveNote();}
-function upNoteHtml(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=x=>{$("nEd").value=x.target.result;saveNote();msg("File loaded! 📄");};r.readAsText(f);}
-
-function qUI(){
-  const c=$("qCat").value,t=$("qTyp").value;
-  $("yrBox").style.display=c==="pyq"?"block":"none";
-  $("arBox").style.display=(t==="assertionReason"||t==="statement")?"grid":"none";
-  $("mBox").style.display=t==="matchList"?"block":"none";
-}
+async function upNoteHtml(e){const f=e.target.files[0];e.target.value="";if(!f||!root)return;const topic=cur().id,lang=nLang,rev=revision;if(f.size>12*1024*1024)return alert("File too large.");try{const content=await f.text();if(revision!==rev||cur().id!==topic||nLang!==lang)return alert("Topic/language or draft changed. Upload again.");$("nEd").value=content;saveNote();msg("Notes loaded.");}catch{alert("Could not read notes file.");}}
+function qUI(){const c=$("qCat").value,t=$("qTyp").value;$("yrBox").style.display=c==="pyq"?"block":"none";$("arBox").style.display=["assertionReason","statement"].includes(t)?"grid":"none";$("mBox").style.display=t==="matchList"?"block":"none";}
 function addQ(){
-  const cat=$("qCat").value,type=$("qTyp").value,q=$("qEn").value.trim();
-  const opts=[0,1,2,3].map(i=>$("o"+i).value.trim());
-  const optsHi=[0,1,2,3].map(i=>$("oh"+i).value.trim());
-  if(!q||opts.some(x=>!x))return alert("Fill English Question & all 4 Options A–D!");
-  const obj={id:`${cur().id}_${cat}_${Date.now()}`,type,question:q,options:opts,correctIndex:+$("qCor").value,explanation:$("qEx").value.trim()||"Refer to lecture notes."};
-  if($("qHi").value.trim())obj.questionHi=$("qHi").value.trim();
-  if($("qExHi").value.trim())obj.explanationHi=$("qExHi").value.trim();
-  if(optsHi.every(x=>x))obj.optionsHi=optsHi;
-  if(cat==="pyq")obj.yearTag=$("qYr").value.trim()||"UGC NET PYQ";
-  if(type==="assertionReason"||type==="statement"){obj.assertion=$("qA").value.trim();obj.reason=$("qR").value.trim();if($("qAHi").value.trim())obj.assertionHi=$("qAHi").value.trim();if($("qRHi").value.trim())obj.reasonHi=$("qRHi").value.trim();}
-  if(type==="matchList"){obj.matchRows=[1,2,3,4].map(i=>[$("mL"+i).value.trim(),$("mR"+i).value.trim()]).filter(r=>r[0]||r[1]);}
-  if(cat==="mock")cur().mockQuestions.push(obj);else cur().pyqQuestions.push(obj);
-  ["qEn","qHi","qA","qAHi","qR","qRHi","o0","o1","o2","o3","oh0","oh1","oh2","oh3","qEx","qExHi","mL1","mR1","mL2","mR2","mL3","mR3","mL4","mR4"].forEach(id=>$(id).value="");
-  save();renAll();msg("Question saved! ✨");
+  if(!root)return alert("Load a complete document first.");
+  const cat=$("qCat").value,type=$("qTyp").value,q=$("qEn").value.trim(),opts=[0,1,2,3].map(i=>$("o"+i).value.trim()),optsHi=[0,1,2,3].map(i=>$("oh"+i).value.trim());
+  if($("qCor").value==="")return alert("Select a correct answer.");
+  const id=globalThis.crypto?.randomUUID?.();if(!id)return alert("Use HTTPS or localhost to create secure question IDs.");
+  const row={id:cur().id+"_"+cat+"_"+id,type,question:q,options:opts,correctIndex:Number($("qCor").value),explanation:$("qEx").value.trim()};
+  for(const [field,input] of [["questionHi","qHi"],["explanationHi","qExHi"]])if(nonempty($(input).value))row[field]=$(input).value.trim();
+  if(optsHi.some(nonempty))row.optionsHi=optsHi;
+  if(cat==="pyq"){row.yearTag=$("qYr").value.trim();row.sourceReference=$("qSource").value.trim();}
+  if(["assertionReason","statement"].includes(type)){row.assertion=$("qA").value.trim();row.reason=$("qR").value.trim();if(nonempty($("qAHi").value))row.assertionHi=$("qAHi").value.trim();if(nonempty($("qRHi").value))row.reasonHi=$("qRHi").value.trim();}
+  if(type==="matchList")row.matchRows=[1,2,3,4].map(i=>[$("mL"+i).value.trim(),$("mR"+i).value.trim()]).filter(r=>r.some(nonempty));
+  try{validateQ(row,cat==="pyq");}catch(e){return alert(e.message);}
+  const d=cur(),key=cat==="mock"?"mockQuestions":"pyqQuestions";
+  const norm=x=>x.trim().replace(/\s+/g," ").toLowerCase();
+  if(d[key].some(x=>norm(x.question)===norm(q)&&JSON.stringify(x.options.map(norm).sort())===JSON.stringify(opts.map(norm).sort())))return alert("Duplicate question.");
+  setField(d,key,[...d[key],row]);
+  ["qEn","qHi","qA","qAHi","qR","qRHi","o0","o1","o2","o3","oh0","oh1","oh2","oh3","qEx","qExHi","mL1","mR1","mL2","mR2","mL3","mR3","mL4","mR4","qCor","qYr","qSource"].forEach(id=>$(id).value="");save();renAll();msg("Question saved.");
 }
-
-function upPaidHtml(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=x=>{$("phC").value=x.target.result;if(!$("phT").value)$("phT").value=f.name.replace(/\.html?$/i,"");msg("Guide loaded!");};r.readAsText(f);}
-function addPaidH(){const t=$("phT").value.trim(),c=$("phC").value.trim();if(!t||!c)return alert("Enter Title & Content!");curP().htmlModules.push({title:t,subtitle:$("phS").value.trim(),htmlContent:c});$("phT").value=$("phS").value=$("phC").value="";save();renPaid();msg("Guide added! 💎");}
-function addPaidP(){const t=$("ppT").value.trim(),u=$("ppU").value.trim();if(!t||!u)return alert("Enter PDF Title & URL!");curP().pdfs.push({title:t,subtitle:"Printable PDF",pdfUrl:u});$("ppT").value=$("ppU").value="";save();renPaid();msg("PDF added! 📕");}
-function del(k,i){cur()[k].splice(i,1);save();renAll();}
-function delP(k,i){curP()[k].splice(i,1);save();renPaid();}
-
-function updStats(){const d=cur();$("stats").textContent=`${d.code}: 🎬 ${d.videos.length} Videos • 📄 EN:${d.notesHtml?"✓":"—"} हिं:${d.notesHtmlHi?"✓":"—"} • 📝 ${d.mockQuestions.length} Mocks • 🏛️ ${d.pyqQuestions.length} PYQs`;}
-function renAll(){
-  const d=cur();updStats();
-  $("vList").innerHTML=d.videos.map((v,i)=>`<div class="item"><div><b>${v.title}</b><br><small>ID: ${v.youtubeVideoId} • ${v.duration}</small></div><button class="btn b-d" onclick="del('videos',${i})">Del</button></div>`).join("");
-  const rQ=(a,k)=>a.map((q,i)=>`<div class="item"><div><span class="tag">${q.type}</span>${q.yearTag?`<span class="tag">${q.yearTag}</span>`:""}<div><b>Q${i+1}:</b> ${q.question}</div></div><button class="btn b-d" onclick="del('${k}',${i})">Del</button></div>`).join("");
-  $("mList").innerHTML=rQ(d.mockQuestions,"mockQuestions");
-  $("pList").innerHTML=rQ(d.pyqQuestions,"pyqQuestions");
+async function upPaidHtml(e){const f=e.target.files[0];e.target.value="";if(!f||!root)return;const pack=$("pkSel").value,rev=revision;try{const content=await f.text();if(revision!==rev||$("pkSel").value!==pack)return alert("Pack or draft changed. Upload again.");$("phC").value=content;if(!$("phT").value)$("phT").value=f.name.replace(/\.html?$/i,"");}catch{alert("File read failed.");}}
+function addPaidH(){if(!root)return alert("Load complete document first.");const t=$("phT").value.trim(),c=$("phC").value.trim();if(!t||!c)return alert("Enter title and content.");curP().htmlModules.push({title:t,subtitle:$("phS").value.trim(),htmlContent:c});$("phT").value=$("phS").value=$("phC").value="";save();renPaid();}
+function addPaidP(){if(!root)return alert("Load complete document first.");const t=$("ppT").value.trim(),u=$("ppU").value.trim();if(!t||!safeHttps(u))return alert("Enter title and valid HTTPS PDF link.");curP().pdfs.push({title:t,subtitle:"Printable PDF",pdfUrl:u});$("ppT").value=$("ppU").value="";save();renPaid();}
+function del(k,i){const d=cur();if(!root||!confirm("Delete this item from the draft?"))return;const arr=d[k].slice();arr.splice(i,1);setField(d,k,arr);save();renAll();}
+function delP(k,i){if(!root||!confirm("Delete this premium draft item?"))return;curP()[k].splice(i,1);save();renPaid();}
+function updStats(){const d=cur();$("stats").textContent=d.code+": Videos "+d.videos.length+" • Mocks "+d.mockQuestions.length+" • PYQs "+d.pyqQuestions.length;}
+function item(title,detail,remove){const box=document.createElement("div"),body=document.createElement("div"),b=document.createElement("b"),small=document.createElement("small"),btn=document.createElement("button");box.className="item";b.textContent=title;small.textContent=detail;body.append(b,document.createElement("br"),small);btn.className="btn b-d";btn.textContent="Delete";btn.addEventListener("click",remove);box.append(body,btn);return box;}
+function renAll(){const d=cur();if(!d)return;updStats();$("vList").replaceChildren(...d.videos.map((v,i)=>item(v.title,v.youtubeVideoId+" • "+(v.duration||""),()=>del("videos",i))));for(const [id,key] of [["mList","mockQuestions"],["pList","pyqQuestions"]])$(id).replaceChildren(...d[key].map((q,i)=>item("Q"+(i+1)+": "+q.question,[q.type,q.yearTag].filter(Boolean).join(" • "),()=>del(key,i))));}
+function renPaid(){const p=curP();for(const [id,key] of [["phList","htmlModules"],["ppList","pdfs"],["pmList","exclusiveMocks"]])$(id).replaceChildren(...p[key].map((x,i)=>item(x.title||x.question||"Premium draft",x.pdfUrl||"",()=>delP(key,i))));}
+async function fetchLive(){const r=await fetch(LIVE_URL+"?v="+Date.now(),{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error("HTTP "+r.status);const body=await r.text();if(body.length>12*1024*1024)throw Error("Document too large");return {body,doc:validateDoc(JSON.parse(body))};}
+function saveSnapshot(){if(storageFault)return;try{localStorage.setItem(KEY,JSON.stringify(envelope()));}catch{storageFault=true;status("Storage unavailable. Download backup.");}}
+async function loadLive(){const rev=revision;if(dirty&&!confirm("Replace current draft? Download a private backup first."))return;try{const live=await fetchLive();if(revision!==rev)return alert("Draft changed while loading. Retry.");if(dirty)backupDraft();install(live.doc,live.body,null,null,false);saveSnapshot();loadSub();renPaid();status("Loaded validated live document. Original version recorded.");}catch(e){status("Cloud load failed or invalid ("+e.message+"). Existing draft retained.");}}
+async function impFile(e){const f=e.target.files[0];e.target.value="";if(!f)return;if(f.size>24*1024*1024)return alert("File too large.");const rev=revision;try{const parsed=JSON.parse(await f.text()),backup=parsed.format==="simmee-admin-draft-v3",j=validateDoc(backup?parsed.document:parsed);if(revision!==rev)return alert("Draft changed while reading.");if(dirty&&!confirm("Replace draft with imported document?"))return;if(dirty)backupDraft();install(j,backup&&typeof parsed.baseBody==="string"?parsed.baseBody:null,backup?parsed.originalTopicIds:null,backup?parsed.originalPackIds:null,true);save();loadSub();renPaid();if(!baseBody)status("Imported standalone JSON has no verified base. Private backup only; load live and reconcile manually before public export.");}catch(e){alert("Import rejected: "+e.message);}}
+async function reviewExport(){
+  ensureDoc();if(!baseBody)throw Error("No original live version recorded. Load live and reconcile manually.");
+  const rev=revision,j=validateDoc(payload());
+  if(j.specialPacks.some(p=>p.htmlModules.length||p.pdfs.length||p.exclusiveMocks.length))throw Error("Private paid content present. Download a private backup and move it to private storage before public export.");
+  const live=await fetchLive();if(revision!==rev)throw Error("Draft changed during comparison. Retry.");
+  if(live.body!==baseBody)throw Error("Live content changed since this draft began. Export backup, load latest and reconcile; public export blocked.");
+  const changes=(a,b,key)=>{const before=new Map(a.map(x=>[x[key],JSON.stringify(x)])),after=new Map(b.map(x=>[x[key],JSON.stringify(x)]));return [...new Set([...before.keys(),...after.keys()])].filter(k=>before.get(k)!==after.get(k));};
+  const changed=changes(live.doc.subTopics,j.subTopics,"id"),packs=changes(live.doc.specialPacks,j.specialPacks,"productId");
+  // Public export uses sanitized study HTML; raw authored HTML remains in the private draft.
+  for(const t of j.subTopics)for(const k of ["notesHtml","notesHtmlHi"])if(typeof t[k]==="string")t[k]=cleanHtml(t[k]).innerHTML;
+  for(const tab of j.appConfig.customTabs||[])for(const k of ["contentEn","contentHi"])if(typeof tab[k]==="string")tab[k]=cleanHtml(tab[k]).innerHTML;
+  if(!confirm("Live version matches. Review changed topic IDs: "+changed.join(", ")+"\nChanged pack IDs: "+packs.join(", ")+"\nApp settings changed: "+(JSON.stringify(live.doc.appConfig)!==JSON.stringify(j.appConfig))+"\nPublic HTML is sanitized. Manual upload can still race with future edits; use a version-checked teacher publish. Export candidate?"))return null;
+  return j;
 }
-function renPaid(){
-  const p=curP();
-  $("phList").innerHTML=p.htmlModules.map((m,i)=>`<div class="item"><div><b>${m.title}</b></div><button class="btn b-d" onclick="delP('htmlModules',${i})">Del</button></div>`).join("");
-  $("ppList").innerHTML=p.pdfs.map((d,i)=>`<div class="item"><div><b>${d.title}</b><br><small>${d.pdfUrl}</small></div><button class="btn b-d" onclick="delP('pdfs',${i})">Del</button></div>`).join("");
-}
-
-function buildPayload(){
-  return JSON.stringify({
-    subTopics:Object.values(st).filter(t=>t.videos.length||t.notesHtml||t.notesHtmlHi||t.mockQuestions.length||t.pyqQuestions.length),
-    specialPacks:Object.values(pd).filter(p=>p.htmlModules.length||p.pdfs.length)
-  },null,2);
-}
-function dlJson(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([buildPayload()],{type:"application/json"}));a.download="syllabus_content.json";a.click();msg("Downloaded syllabus_content.json! 🎉");}
-function copyJson(){navigator.clipboard.writeText(buildPayload()).then(()=>msg("Copied JSON! Paste into syllabus_content.json"));}
-function mergeData(j){(j.subTopics||[]).forEach(x=>st[x.id]=x);(j.specialPacks||[]).forEach(x=>pd[x.productId]=x);save();loadSub();renPaid();}
-function impFile(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=x=>{try{mergeData(JSON.parse(x.target.result));msg("Loaded JSON file! 📂");}catch{alert("Invalid JSON");}};r.readAsText(f);}
-async function loadLive(){try{const r=await fetch(LIVE_URL+"?v="+Date.now());if(!r.ok)throw 0;mergeData(await r.json());msg("Loaded live content from GitHub! ☁️");}catch{msg("No live content yet — start adding!");}}
-
-$("uSel").innerHTML=SYL.map((u,i)=>`<option value="${i}">${u.unit}</option>`).join("");
-fillSubs();renPaid();
+async function dlJson(){try{const j=await reviewExport();if(j){download("syllabus_content.reviewed.json",j);msg("Reviewed candidate downloaded — not published.");}}catch(e){alert(e.message);}}
+async function copyJson(){try{const j=await reviewExport();if(j){await navigator.clipboard.writeText(JSON.stringify(j,null,2));msg("Reviewed candidate copied — not published.");}}catch(e){alert(e.message);}}
+window.addEventListener("beforeunload",e=>{if(dirty&&storageFault){e.preventDefault();e.returnValue="";}});
+$("uSel").replaceChildren(...SYL.map((u,i)=>new Option(u.unit,String(i))));restore();fillSubs();renPaid();qUI();
 </script>
 </body>
 </html>
