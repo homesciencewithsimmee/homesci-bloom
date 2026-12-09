@@ -21,7 +21,7 @@ jobs:
           import re
           from pathlib import Path
           html = Path('admin.html').read_text(encoding='utf-8')
-          scripts = re.findall(r'<script(?:\\s[^>]*)?>([\\s\\S]*?)</script>', html, re.I)
+          scripts = re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>', html, re.I)
           inline = [s for s in scripts if s.strip()]
           assert inline, 'No inline JavaScript found'
           Path('/tmp/simmee-admin-check.js').write_text('\n'.join(inline), encoding='utf-8')
