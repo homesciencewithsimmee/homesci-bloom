@@ -7,15 +7,12 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'lib/teacher_admin_app.dart'
-      - 'lib/teacher_design_tabs.dart'
-      - 'lib/mcq_bulk_parser.dart'
-      - 'lib/ai_doubt_service.dart'
-      - 'lib/growth_and_leaderboard.dart'
-      - 'lib/remote_app_config.dart'
-      - 'lib/syllabus_data.dart'
+      - 'lib/**'
+      - 'test/**'
       - 'pubspec.yaml'
-      - '.github/workflows/build_teacher_apk.yml'
+      - 'pubspec.lock'
+      - '.github/workflows/**'
+      - 'Home_Science_Logo_4K_Refined.png'
 
 permissions:
   contents: write
@@ -36,19 +33,25 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          flutter-version: '3.50.2'
 
-      - name: Preserve Consistent Signing Key
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: simmee-signing-key-v1
-
-      - name: Create Keystore Once If Missing
+      - name: Restore existing release signing key (main only)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TEACHER_LEGACY_KEYSTORE_BASE64 }}
+          EXPECTED_CERT: ${{ secrets.TEACHER_APK_CERT_SHA256 }}
         run: |
-          mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
-            keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Home Science with Simmee,O=Simmee,C=IN"
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$EXPECTED_CERT" ]; then
+            echo "::error::Existing signing key and original APK fingerprint are required; refusing to publish an incompatible update."
+            exit 1
           fi
+          umask 077
+          mkdir -p ~/.android
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > ~/.android/debug.keystore
+          expected=$(printf '%s' "$EXPECTED_CERT" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          actual=$(keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android | sha256sum | cut -d' ' -f1)
+          test "${#expected}" -eq 64 && test "$actual" = "$expected" || { echo "::error::Keystore does not match the existing APK certificate."; exit 1; }
 
       - name: Collect Code & Wire Doubts + Students Tabs
         run: |
@@ -64,6 +67,8 @@ jobs:
           [ -n "$LOGO_FILE" ] && cp "$LOGO_FILE" /tmp/my_code/raw_logo
           rm -rf lib Lib android
           flutter create . --project-name homesci_bloom_net --org com.simmeeteacher --platforms=android
+          # Remove only the untracked template test, never a repository test.
+          if ! git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1; then rm -f test/widget_test.dart; fi
           rm -rf lib
           cp -r /tmp/my_code/lib ./
           cp /tmp/my_code/pubspec.yaml ./
@@ -111,7 +116,9 @@ jobs:
       - name: Build Teacher Admin Release APK
         run: |
           flutter pub get
-          flutter build apk --release --build-number=${{ github.run_number }} -t lib/teacher_admin_app.dart
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test
+          flutter build apk --release --build-name=3.0.${{ github.run_number }} --build-number=${{ github.run_number }} -t lib/teacher_admin_app.dart
           cp build/app/outputs/flutter-apk/app-release.apk Simmee-Teacher-Admin.apk
 
       - name: Upload validation APK
@@ -120,6 +127,17 @@ jobs:
         with:
           name: teacher-validation-apk
           path: Simmee-Teacher-Admin.apk
+
+      - name: Verify release APK signing certificate
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          EXPECTED_CERT: ${{ secrets.TEACHER_APK_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          expected=$(printf '%s' "$EXPECTED_CERT" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          actual=$("$signer" verify --print-certs Simmee-Teacher-Admin.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')
+          test "${#expected}" -eq 64 && test "$actual" = "$expected" || { echo "::error::Release APK signing certificate mismatch."; exit 1; }
 
       - name: Publish Teacher Admin APK
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

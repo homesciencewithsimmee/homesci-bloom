@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'release_version.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'animations.dart';
@@ -8,8 +10,6 @@ import 'lecture_screen.dart';
 import 'models_and_data.dart';
 import 'remote_app_config.dart';
 
-// Current Student App Version (increase when releasing a major new APK/Play Store build)
-const String kCurrentStudentAppVersion = '6.2';
 
 // ==========================================
 // 1. GLOBAL SEARCH ACROSS ALL 13 UNITS & 59 TOPICS (EN + HINDI)
@@ -264,33 +264,24 @@ class _OfflineModeBannerState extends State<OfflineModeBanner> {
 class AppUpdateHelper {
   static bool _checkedThisSession = false;
 
-  static bool _isNewerVersion(String remote, String current) {
-    final r = remote.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final c = current.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final len = r.length > c.length ? r.length : c.length;
-    for (int i = 0; i < len; i++) {
-      final rv = i < r.length ? r[i] : 0;
-      final cv = i < c.length ? c[i] : 0;
-      if (rv > cv) return true;
-      if (rv < cv) return false;
-    }
-    return false;
-  }
-
-  static void checkAndShow(
+  static Future<void> checkAndShow(
     BuildContext context, {
     required String remoteLatestVersion,
     required String updateUrl,
     required bool isHindi,
-  }) {
-    if (_checkedThisSession || remoteLatestVersion.trim().isEmpty) return;
-    if (!_isNewerVersion(remoteLatestVersion.trim(), kCurrentStudentAppVersion)) {
+  }) async {
+    if (_checkedThisSession) return;
+    final link = studentUpdateUri(remoteLatestVersion);
+    if (link == null) return;
+    String installed;
+    try {
+      installed = (await PackageInfo.fromPlatform()).version;
+    } catch (_) {
       return;
     }
+    if (!context.mounted || _checkedThisSession ||
+        !isNewerRelease(remoteLatestVersion, installed)) return;
     _checkedThisSession = true;
-    final link = updateUrl.trim().isNotEmpty
-        ? updateUrl.trim()
-        : 'https://github.com/homesciencewithsimmee/homesci-bloom/releases';
 
     showDialog(
       context: context,
@@ -312,7 +303,7 @@ class AppUpdateHelper {
           FilledButton.icon(
             onPressed: () {
               Navigator.pop(ctx);
-              launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+              launchUrl(link, mode: LaunchMode.externalApplication);
             },
             icon: const Icon(Icons.system_update_rounded, size: 17),
             label: Text(isHindi ? 'अभी अपडेट करें' : 'Update Now'),

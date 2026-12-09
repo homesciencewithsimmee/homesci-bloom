@@ -1,1 +1,29 @@
-# homesci-bloom
+# Home Science with Simmee
+
+Flutter student learning app and separate teacher administration app. The canonical Dart source lives in `lib/`; do not create nested copies.
+
+## Build and validation
+
+Use Flutter **3.50.2**, Java 17 and the Android SDK. The GitHub Actions workflows currently generate the Android host project, apply legacy source integration scripts, fetch dependencies, run Flutter analysis and unit tests, and build APKs. The Android host and dependency lockfile still need to be committed after verification. Avoid running flutter create over the source tree manually.
+
+Open a pull request targeting main for both validation builds. Download the student-validation-apk and teacher-validation-apk artifacts from the corresponding Actions runs. These are test builds, not upgrade-compatible releases. Do not distribute them to existing users. Review analysis failures before merging.
+
+## Release identity and versioning
+
+Student app ID: com.homescibloom.homesci_bloom_net. Teacher app ID: com.simmeeteacher.homesci_bloom_net. Keep these IDs unchanged. Student release tag and installed version use 6.2.<workflow run number>; teacher uses 3.0.<workflow run number>. Verify the next build number is higher than existing installed versions. Publish only from main. Set cloud appConfig.latestAppVersion to the full numeric student release version only after its APK is published. Updates use the exact student APK asset URL, not the mixed releases page.
+
+## Preserve existing signing keys before merging
+
+Recover the original keystore used to sign each existing distributed APK from a secure backup or the existing trusted build environment. Never create a replacement key for the same installed app. Verify the SHA-256 certificate digest using Android SDK apksigner verify --print-certs on the original published APK. Confirm each recovered keystore matches that digest.
+
+In GitHub repository Settings > Secrets and variables > Actions, securely configure:
+- STUDENT_LEGACY_KEYSTORE_BASE64 and STUDENT_APK_CERT_SHA256
+- TEACHER_LEGACY_KEYSTORE_BASE64 and TEACHER_APK_CERT_SHA256
+
+The current legacy signing setup expects alias androiddebugkey and the original debug keystore password. Base64 is an encoding, not encryption; store the encoded key only in encrypted Actions secrets, never commit it or paste it into chat. Maintain a separate encrypted offline backup. If a key is unavailable or differs from the existing APK certificate, stop and investigate; users cannot normally install an update signed with another key. Because the previous signing cache may have been accessible to untrusted builds, evaluate key compromise and migration options before distributing releases. Do not assume legacy debug signing provides production-grade security.
+
+Main builds fail closed if the original key or expected certificate is missing. The final APK certificate is checked again before publishing. PR builds use temporary signing keys and do not publish releases.
+
+## Pending work
+
+Track Android host scaffolding, lockfile, removal of build-time source rewrites, Android lint cleanup, authentication, payment authorization and cloud synchronization separately. A successful APK build is not proof of runtime security or correctness.
